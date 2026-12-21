@@ -37,12 +37,13 @@ model User {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  activeFramework     Framework?           @relation(fields: [activeFrameworkId], references: [id], onDelete: SetNull)
+  activeFramework     Framework?           @relation("ActiveFramework", fields: [activeFrameworkId], references: [id], onDelete: SetNull)
   portfolio           Portfolio?
   frameworkOverrides  FrameworkOverride[]
   watchlists          Watchlist[]
   complianceAudits    ComplianceAudit[]
   passwordResetTokens PasswordResetToken[]
+  customFrameworks    Framework[]          @relation("FrameworkOwner")
 }
 
 model PasswordResetToken {
@@ -159,12 +160,17 @@ model Framework {
   slug         String   @unique @db.VarChar(50)
   name         String   @db.VarChar(100)
   defaultRules Json
+  // null = built-in framework; otherwise the user who built it (private to them)
+  ownerId      String?  @db.Uuid
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  owner            User?               @relation("FrameworkOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   overrides        FrameworkOverride[]
   complianceAudits ComplianceAudit[]
-  activeUsers      User[]
+  activeUsers      User[]              @relation("ActiveFramework")
+
+  @@index([ownerId])
 }
 
 model FrameworkOverride {
