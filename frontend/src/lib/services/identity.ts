@@ -16,6 +16,8 @@ export interface Framework {
   slug: string;
   name: string;
   defaultRules: { rules: Record<string, RuleSpec> };
+  /** Built by the signed-in user (private to them). */
+  isCustom?: boolean;
 }
 
 export interface FrameworkPref {
