@@ -74,5 +74,6 @@ Without `FMP_API_KEY` and `UPSTOX_ACCESS_TOKEN` the API serves all market data f
 
 - **Health:** `/api/v1/health` (DB + Redis), `/api/v1/health/live` (process up; Render's health check), `/api/v1/health/ready`.
 - **Logs and deploys:** Render → `niyyatrade` → Logs / Events. Pushes to `master` that touch `backend/` redeploy automatically.
+- **Market data on Render:** Yahoo refuses its session "crumb" (HTTP 429) to Render's IPs, so quotes and fundamentals come from Yahoo endpoints that need none (chart, search, fundamentals time series); FMP and Upstox stay as fallbacks. The log line `Yahoo refused a crumb ...; using crumb-free endpoints for 15 min` is expected, at most once per 15 minutes.
 - **Backfill unknown sectors:** `curl -X POST -H "X-Admin-Token: <ADMIN_TOKEN>" "https://niyyatrade.onrender.com/api/v1/assets/enrich?limit=25"`. The token is in Render → Environment.
 - **Rotating secrets:** change the value in Render and redeploy. Rotating `JWT_SECRET` signs everyone out.
