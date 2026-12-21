@@ -93,4 +93,64 @@ describe('FxService', () => {
     });
     expect(await svc.getRate('USD', 'INR')).toBe(100);
   });
+  describe('rates stored on an earlier day', () => {
+    // What production had: the latest row was months old, and the midnight
+    // cron never ran because the free instance was asleep.
+    const september = {
+      date: new Date('2026-09-01'),
+      base: 'USD',
+      rates: {
+        USD: 1,
+        INR: 95.2,
+        EUR: 0.861,
+        GBP: 0.738,
+        AED: 3.67,
+        SAR: 3.75,
+      },
+      source: 'exchangerate-api',
+      fetchedAt: new Date('2026-09-01T18:30:00Z'),
+    };
+    const originalFetch = global.fetch;
+
+    beforeEach(() => {
+      (mockPrisma.fxDailyRate.findFirst as jest.Mock).mockResolvedValue(
+        september,
+      );
+    });
+
+    afterEach(() => {
+      (mockPrisma.fxDailyRate.findFirst as jest.Mock).mockResolvedValue(null);
+      global.fetch = originalFetch;
+      jest.restoreAllMocks();
+    });
+
+    it('are refreshed from the API instead of being served', async () => {
+      const fetchMock = jest.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ base: 'USD', rates: { INR: 90.5, EUR: 0.9 } }),
+      });
+      (global as any).fetch = fetchMock;
+
+      expect(await service.getRate('USD', 'INR')).toBe(90.5);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const upsert = (mockPrisma.fxDailyRate.upsert as jest.Mock).mock;
+      expect(upsert.calls.length).toBeGreaterThan(0);
+    });
+
+    it('are served while the API is down, with one retry an hour', async () => {
+      const fetchMock = jest.fn().mockRejectedValue(new Error('network'));
+      (global as any).fetch = fetchMock;
+      const now = Date.now();
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+
+      expect(await service.getRate('USD', 'INR')).toBe(95.2);
+      expect(await service.getRate('USD', 'INR')).toBe(95.2);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      clock.mockReturnValue(now + FxService.REFRESH_RETRY_MS + 1);
+      expect(await service.getRate('USD', 'INR')).toBe(95.2);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
 });
