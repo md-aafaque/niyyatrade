@@ -86,7 +86,7 @@ function setup() {
       new TickerListRulePlugin(),
     ],
   );
-  return { prisma, redis, service };
+  return { prisma, redis, marketData, service };
 }
 
 describe('ComplianceService with custom frameworks', () => {
@@ -129,6 +129,31 @@ describe('ComplianceService with custom frameworks', () => {
     });
     const report = await service.evaluate('MO', customFramework.id);
     expect(report.verdict).toBe('NON_COMPLIANT');
+  });
+
+  it('caches decisive reports for a day and reports short of data for 10 minutes', async () => {
+    const { redis, marketData, service } = setup();
+    await service.evaluate('MO', customFramework.id, OWNER);
+    expect(redis.setex).toHaveBeenLastCalledWith(
+      expect.stringContaining(':MO:'),
+      86400,
+      expect.any(String),
+    );
+
+    marketData.getFundamentals.mockResolvedValue({
+      ...altria,
+      ticker: 'DEO',
+      sector: null,
+      industry: null,
+      totalDebt: null,
+    });
+    const report = await service.evaluate('DEO', customFramework.id, OWNER);
+    expect(report.verdict).toBe('INSUFFICIENT_DATA');
+    expect(redis.setex).toHaveBeenLastCalledWith(
+      expect.stringContaining(':DEO:'),
+      600,
+      expect.any(String),
+    );
   });
 
   it('previews unsaved rules without caching or auditing', async () => {
