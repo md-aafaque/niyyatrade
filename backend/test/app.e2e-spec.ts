@@ -6,6 +6,9 @@ import { AppModule } from './../src/app.module';
 
 type Json = Record<string, unknown>;
 
+// Every response goes through ResponseEnvelopeInterceptor: { data, meta }.
+const payload = (body: unknown): Json => (body as { data: Json }).data;
+
 describe('App (e2e)', () => {
   let app: INestApplication<App>;
 
@@ -35,7 +38,7 @@ describe('App (e2e)', () => {
       .get('/api/v1/health')
       .expect(200)
       .expect((res) => {
-        const body = res.body as Json;
+        const body = payload(res.body);
         expect(body).toHaveProperty('status');
         expect(['ok', 'degraded']).toContain(body.status);
         expect(body).toHaveProperty('db');
@@ -48,7 +51,7 @@ describe('App (e2e)', () => {
       .get('/api/v1/health/live')
       .expect(200)
       .expect((res) => {
-        expect((res.body as Json).status).toBe('ok');
+        expect(payload(res.body).status).toBe('ok');
       });
   });
 
@@ -57,7 +60,7 @@ describe('App (e2e)', () => {
       .get('/api/v1/health/ready')
       .expect(200)
       .expect((res) => {
-        const body = res.body as Json;
+        const body = payload(res.body);
         expect(body).toHaveProperty('status');
         expect(['ok', 'not_ready']).toContain(body.status);
       });
