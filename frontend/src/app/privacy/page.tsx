@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ISSUES_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — NiyyaTrade",
@@ -91,7 +92,11 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 className="mb-2 text-base font-medium text-foreground">9. Contact</h2>
             <p>
-              For privacy-related inquiries, contact us at privacy@niyyatrade.com.
+              For privacy-related questions,{" "}
+              <a href={ISSUES_URL} className="text-primary hover:underline">
+                open an issue on GitHub
+              </a>
+              .
             </p>
           </section>
         </div>
