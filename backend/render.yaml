@@ -1,26 +1,66 @@
+# Render Blueprint for the NiyyaTrade API (free tier).
+# Create it from the dashboard: New → Blueprint → md-aafaque/niyyatrade,
+# Blueprint Path = backend/render.yaml. Step-by-step: DEPLOYMENT.md.
 services:
   - type: web
     name: niyyatrade-backend
-    env: node
-    buildCommand: npm install --include=dev && npx prisma generate && npm run build
-    startCommand: npx prisma migrate deploy && node dist/main
+    runtime: node
+    plan: free
+    # Same city as the Neon database (AWS ap-southeast-1) and the closest
+    # Render region to India and the Gulf. Cannot be changed later.
+    region: singapore
+    branch: master
+    # Only changes under backend/ trigger an auto-deploy.
+    rootDir: backend
+    # Migrations and the (idempotent) framework seed run once per deploy,
+    # not on every cold start: a no-op `migrate deploy` alone takes ~14 s.
+    buildCommand: >-
+      npm ci --include=dev &&
+      npx prisma generate &&
+      npm run build &&
+      npx prisma migrate deploy &&
+      npm run prisma:seed
+    startCommand: node dist/main
     healthCheckPath: /api/v1/health/live
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: "4000"
+      - key: NODE_VERSION
+        value: "24"
+      # Neon → Connect → "Connection pooling" ON (host contains -pooler).
       - key: DATABASE_URL
         sync: false
+      # Neon → Connect → "Connection pooling" OFF. Used by migrations only.
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
       - key: REDIS_URL
-        sync: false
-      - key: FRONTEND_URL
-        sync: false
+        fromService:
+          type: keyvalue
+          name: niyyatrade-cache
+          property: connectionString
       - key: JWT_SECRET
-        sync: false
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: FRONTEND_URL
+        value: https://niyyatrade.vercel.app
+      - key: LOG_LEVEL
+        value: info
+      # Optional. Without them the API runs on Yahoo Finance alone.
       - key: FMP_API_KEY
+        sync: false
+      - key: UPSTOX_ACCESS_TOKEN
+        sync: false
+      - key: RESEND_API_KEY
         sync: false
       - key: SENTRY_DSN
         sync: false
-      - key: LOG_LEVEL
-        value: info
+
+  # Cache, rate-limit counters and the order-watcher lock. Nothing in it
+  # needs to survive a restart, so the free (non-persistent) plan is fine.
+  - type: keyvalue
+    name: niyyatrade-cache
+    plan: free
+    region: singapore
+    ipAllowList: [] # private network only
+    maxmemoryPolicy: allkeys-lru

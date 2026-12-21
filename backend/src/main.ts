@@ -29,30 +29,45 @@ const PLACEHOLDER_SECRETS = [
 const optionalVar = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 
-const envSchema = z.object({
-  NODE_ENV: z
-    .enum(['development', 'test', 'production'])
-    .default('development'),
-  JWT_SECRET: z
-    .string()
-    .min(16, 'JWT_SECRET must be at least 16 characters long')
-    .refine((s) => !PLACEHOLDER_SECRETS.includes(s), {
-      message: 'JWT_SECRET must be changed from the default/placeholder value',
-    }),
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-  REDIS_URL: z.string().min(1, 'REDIS_URL is required'),
-  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  FRONTEND_URL: optionalVar(
-    z.string().url('FRONTEND_URL must be a valid absolute URL'),
-  ),
-  FRONTEND_PREVIEW_URL: optionalVar(
-    z.string().url('FRONTEND_PREVIEW_URL must be a valid absolute URL'),
-  ),
-  JWT_EXPIRES_IN: optionalVar(z.string()),
-  SENTRY_DSN: optionalVar(z.string().url('SENTRY_DSN must be a valid URL')),
-  FMP_API_KEY: optionalVar(z.string()),
-  UPSTOX_ACCESS_TOKEN: optionalVar(z.string()),
-});
+const envSchema = z
+  .object({
+    NODE_ENV: z
+      .enum(['development', 'test', 'production'])
+      .default('development'),
+    JWT_SECRET: z
+      .string()
+      .min(16, 'JWT_SECRET must be at least 16 characters long')
+      .refine((s) => !PLACEHOLDER_SECRETS.includes(s), {
+        message:
+          'JWT_SECRET must be changed from the default/placeholder value',
+      }),
+    DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+    REDIS_URL: z.string().min(1, 'REDIS_URL is required'),
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    FRONTEND_URL: optionalVar(
+      z.string().url('FRONTEND_URL must be a valid absolute URL'),
+    ),
+    FRONTEND_PREVIEW_URL: optionalVar(
+      z.string().url('FRONTEND_PREVIEW_URL must be a valid absolute URL'),
+    ),
+    JWT_EXPIRES_IN: optionalVar(z.string()),
+    SENTRY_DSN: optionalVar(z.string().url('SENTRY_DSN must be a valid URL')),
+    FMP_API_KEY: optionalVar(z.string()),
+    UPSTOX_ACCESS_TOKEN: optionalVar(z.string()),
+    ADMIN_TOKEN: optionalVar(
+      z.string().min(16, 'ADMIN_TOKEN must be at least 16 characters long'),
+    ),
+  })
+  .superRefine((env, ctx) => {
+    // 16 is enough for local development; deployed tokens need a real secret.
+    if (env.NODE_ENV === 'production' && env.JWT_SECRET.length < 32) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['JWT_SECRET'],
+        message: 'JWT_SECRET must be at least 32 characters in production',
+      });
+    }
+  });
 
 export type Env = z.infer<typeof envSchema>;
 
