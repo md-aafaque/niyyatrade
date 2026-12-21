@@ -33,6 +33,10 @@ export class FxService implements OnModuleInit {
   private memoryRates: Record<string, number> | null = null;
   private memoryDate: string | null = null;
   private memorySource = 'fixed';
+  private lastRefreshAttempt = 0;
+
+  /** After a refresh attempt, how long to keep serving stored rates before retrying the API. */
+  static readonly REFRESH_RETRY_MS = 60 * 60_000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -247,12 +251,23 @@ export class FxService implements OnModuleInit {
     return null;
   }
 
+  /** Today's rates from the API; a fixed fallback or an earlier day's rates are stale. */
+  private isFresh(date: string | null, source: string, today: string): boolean {
+    return date === today && source !== 'fixed-fallback';
+  }
+
   async ensureDailyRates(): Promise<FxSnapshot> {
     const today = this.getTodayIstDate();
-    // Memory fast path
-    if (this.memoryRates && this.memoryDate === today) {
+    const retryDue =
+      Date.now() - this.lastRefreshAttempt >= FxService.REFRESH_RETRY_MS;
+    // Memory fast path: today's rates, or stale ones whose refresh was tried
+    // within the hour (the API was failing).
+    if (
+      this.memoryRates &&
+      (this.isFresh(this.memoryDate, this.memorySource, today) || !retryDue)
+    ) {
       return {
-        date: today,
+        date: this.memoryDate ?? today,
         base: 'USD',
         rates: this.memoryRates,
         source: this.memorySource,
@@ -260,13 +275,20 @@ export class FxService implements OnModuleInit {
       };
     }
     const cached = await this.loadSnapshot(today);
-    if (cached) {
+    if (
+      cached &&
+      (this.isFresh(cached.date, cached.source, today) || !retryDue)
+    ) {
       this.memoryRates = cached.rates;
       this.memoryDate = cached.date;
       this.memorySource = cached.source;
       return cached;
     }
-    // No cache — fetch fresh
+    // Nothing stored, or only an earlier day's (or fixed) rates: fetch today's.
+    // The midnight cron alone can't keep rates current on free hosting, where
+    // the instance sleeps; refreshDailyRates falls back to the stored rates if
+    // the API fails.
+    this.lastRefreshAttempt = Date.now();
     return this.refreshDailyRates();
   }
 
