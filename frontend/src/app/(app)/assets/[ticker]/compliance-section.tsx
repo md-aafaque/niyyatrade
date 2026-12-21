@@ -42,8 +42,10 @@ function FrameworkTab({
   return (
     <button
       onClick={onClick}
+      // Badge under the label: three or four frameworks (and the longer
+      // "Insufficient data" badge) must still fit side by side.
       className={cn(
-        "flex items-center justify-center gap-2 border-b-2 px-4 py-2.5 text-xs font-medium transition-all w-full",
+        "flex min-w-0 flex-col items-center justify-center gap-1 border-b-2 px-2 py-2 text-center text-xs font-medium transition-all w-full",
         isActive
           ? "border-primary text-foreground"
           : "border-transparent text-muted-foreground hover:text-foreground/70",
