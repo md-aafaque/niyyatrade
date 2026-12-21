@@ -3,7 +3,15 @@
 import Link from "next/link";
 import type { ComplianceHistoryItem } from "@/lib/services/history";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Shield, CheckCircle, XCircle } from "lucide-react";
+import { Shield, CheckCircle, XCircle, CircleHelp } from "lucide-react";
+import { VERDICT_STYLES } from "@/lib/compliance-verdict";
+import type { Verdict } from "@/lib/services/compliance";
+
+const VERDICT_ICONS: Record<Verdict, typeof CheckCircle> = {
+  COMPLIANT: CheckCircle,
+  NON_COMPLIANT: XCircle,
+  INSUFFICIENT_DATA: CircleHelp,
+};
 
 interface ComplianceTableProps {
   items: ComplianceHistoryItem[];
@@ -51,20 +59,7 @@ export function ComplianceTable({ items }: ComplianceTableProps) {
                 </Link>
               </td>
               <td className="px-4 py-2.5">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${
-                    item.verdict === "COMPLIANT"
-                      ? "bg-emerald-subtle text-emerald-light border-emerald/20"
-                      : "bg-destructive/10 text-destructive border-destructive/20"
-                  }`}
-                >
-                  {item.verdict === "COMPLIANT" ? (
-                    <CheckCircle className="h-3 w-3" />
-                  ) : (
-                    <XCircle className="h-3 w-3" />
-                  )}
-                  {item.verdict === "COMPLIANT" ? "Compliant" : "Non-Compliant"}
-                </span>
+                <VerdictPill verdict={item.verdict} />
               </td>
               <td className="px-4 py-2.5 text-right text-xs text-muted-foreground">
                 {formatDate(item.evaluatedAt)}
@@ -74,5 +69,19 @@ export function ComplianceTable({ items }: ComplianceTableProps) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function VerdictPill({ verdict }: { verdict: string }) {
+  // Audits store the verdict as text; treat anything unexpected as a failure.
+  const key: Verdict = verdict in VERDICT_STYLES ? (verdict as Verdict) : "NON_COMPLIANT";
+  const Icon = VERDICT_ICONS[key];
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${VERDICT_STYLES[key].badge}`}
+    >
+      <Icon className="h-3 w-3" />
+      {VERDICT_STYLES[key].label}
+    </span>
   );
 }

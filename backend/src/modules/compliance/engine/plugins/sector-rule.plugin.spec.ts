@@ -83,4 +83,24 @@ describe('SectorRulePlugin', () => {
     const result = plugin.evaluate(fundamentals('Healthcare'), rule);
     expect(result.passed).toBe(true);
   });
+
+  // Yahoo files tobacco, brewers and casinos under broad sectors; the
+  // banned business only shows up as the industry.
+  it('should fail when the industry is banned even if the sector is not', () => {
+    const result = plugin.evaluate(
+      { ...fundamentals('Consumer Defensive'), industry: 'Tobacco' },
+      rule,
+    );
+    expect(result.passed).toBe(false);
+    expect(result.actualValue).toBe('Tobacco');
+  });
+
+  it('should still pass when neither sector nor industry is banned', () => {
+    const result = plugin.evaluate(
+      { ...fundamentals('Consumer Defensive'), industry: 'Packaged Foods' },
+      rule,
+    );
+    expect(result.passed).toBe(true);
+    expect(result.actualValue).toBe('Consumer Defensive');
+  });
 });

@@ -23,7 +23,7 @@ export class TickerListRulePlugin implements IRuleEvaluator {
         passed: true,
         actualValue: 'N/A',
         thresholdValue: `Not in: ${banned.length} flagged companies`,
-        explanation: 'Ticker data unavailable — marked compliant pending data.',
+        explanation: "The ticker is unavailable, so this check couldn't run.",
         dataAvailable: false,
       };
     }

@@ -1,8 +1,9 @@
 import type { RuleSpec } from './interfaces/rule-evaluator.interface';
 import type { FinancialFundamentals } from '../../market-data/acl/market-data.schemas';
 import type { RuleResult } from './interfaces/rule-result.interface';
+import { debtBase } from './plugins/debt-rule.plugin';
 
-function formatCents(value: number): string {
+function formatAmount(value: number): string {
   if (value >= 1_000_000_000_000) {
     return `$${(value / 1_000_000_000_000).toFixed(1)}T`;
   }
@@ -15,6 +16,15 @@ function formatCents(value: number): string {
   return `$${value.toLocaleString()}`;
 }
 
+const pct = (spec: RuleSpec, fallback: number) =>
+  `${(spec.threshold ?? fallback).toFixed(0)}%`;
+
+/**
+ * Turns rule results into plain-English explanations. `rules` must be the
+ * specs the rules were evaluated with (user overrides merged in), so the
+ * thresholds quoted here are the ones actually applied. Results without data
+ * keep the plugin's "couldn't run" explanation.
+ */
 export function generateExplanations(
   results: RuleResult[],
   fundamentals: FinancialFundamentals,
@@ -22,82 +32,89 @@ export function generateExplanations(
 ): RuleResult[] {
   return results.map((result) => {
     const spec = rules[result.ruleId];
-    if (!spec) return result;
+    if (!spec || !result.dataAvailable) return result;
 
+    const sector = fundamentals.sector ?? 'N/A';
+    const ticker = fundamentals.ticker ?? 'N/A';
     let explanation = result.explanation;
 
-    if (
-      result.ruleId === 'debt_to_equity' &&
-      fundamentals.totalDebt != null &&
-      fundamentals.totalAssets != null
-    ) {
-      const debtRatio =
-        (fundamentals.totalDebt / fundamentals.totalAssets) * 100;
-      explanation = `Total debt of ${formatCents(fundamentals.totalDebt)} divided by total assets of ${formatCents(fundamentals.totalAssets)} equals ${debtRatio.toFixed(1)}%. ${
-        result.passed
-          ? `This is below the ${spec.threshold?.toFixed(0)}% threshold.`
-          : `This exceeds the ${spec.threshold?.toFixed(0)}% threshold.`
-      }`;
-    }
-
-    if (
-      result.ruleId === 'interest_income' &&
-      fundamentals.interestIncome != null &&
-      fundamentals.totalRevenue != null
-    ) {
-      const interestRatio =
-        (fundamentals.interestIncome / fundamentals.totalRevenue) * 100;
-      explanation = `Interest income of ${formatCents(fundamentals.interestIncome)} divided by total revenue of ${formatCents(fundamentals.totalRevenue)} equals ${interestRatio.toFixed(1)}%. ${
-        result.passed
-          ? `This is below the ${spec.threshold?.toFixed(0)}% threshold.`
-          : `This exceeds the ${spec.threshold?.toFixed(0)}% threshold.`
-      }`;
-    }
-
-    if (result.ruleId === 'sector_screen') {
-      explanation = `Company operates in the "${fundamentals.sector ?? 'N/A'}" sector. ${
-        result.passed
-          ? 'This sector is permissible under the selected framework.'
-          : 'This sector is not permissible under the selected framework.'
-      }`;
-    }
-
-    if (result.ruleId === 'esg_carbon') {
-      const highCarbon = ['Energy', 'Utilities', 'Basic Materials'];
-      const sectorStr = fundamentals.sector ?? 'N/A';
-      if (fundamentals.sector == null) {
-        explanation =
-          'Sector data unavailable — cannot assess carbon exposure. Marked compliant pending data.';
-      } else {
-        const isHighCarbon = highCarbon.includes(sectorStr);
-        explanation = `The company operates in the "${sectorStr}" sector. ${
-          isHighCarbon
-            ? `This sector is considered high-carbon (${sectorStr}). The ESG framework excludes companies with significant carbon exposure.`
-            : `This sector (${sectorStr}) is not classified as high-carbon. The company passes the carbon emissions screen.`
-        }`;
+    switch (result.ruleId) {
+      case 'debt_to_equity': {
+        const base = debtBase(fundamentals);
+        if (base && fundamentals.totalDebt != null) {
+          const ratio = (fundamentals.totalDebt / base.value) * 100;
+          explanation = `Total debt of ${formatAmount(fundamentals.totalDebt)} divided by ${base.label} of ${formatAmount(base.value)} equals ${ratio.toFixed(1)}%. ${
+            result.passed
+              ? `This is below the ${pct(spec, 33.33)} threshold.`
+              : `This is at or above the ${pct(spec, 33.33)} threshold.`
+          }`;
+        }
+        break;
       }
-    }
 
-    if (result.ruleId === 'esg_weapons') {
-      explanation = `Company operates in the "${fundamentals.sector ?? 'N/A'}" sector. ${
-        result.passed
-          ? 'This sector does not indicate direct involvement in weapons or defense manufacturing.'
-          : 'The Industrials sector may include companies involved in weapons or defense contracting. This screen flags such exposure.'
-      }`;
-    }
+      case 'interest_income':
+        if (fundamentals.interestIncome != null && fundamentals.totalRevenue) {
+          const ratio =
+            (fundamentals.interestIncome / fundamentals.totalRevenue) * 100;
+          explanation = `Interest income of ${formatAmount(fundamentals.interestIncome)} divided by total revenue of ${formatAmount(fundamentals.totalRevenue)} equals ${ratio.toFixed(1)}%. ${
+            result.passed
+              ? `This is below the ${pct(spec, 5)} threshold.`
+              : `This is at or above the ${pct(spec, 5)} threshold.`
+          }`;
+        }
+        break;
 
-    if (result.ruleId === 'esg_tobacco_alcohol') {
-      explanation = `Company operates in the "${fundamentals.sector ?? 'N/A'}" sector. ${
-        result.passed
-          ? 'This sector does not indicate involvement in tobacco or alcohol production.'
-          : 'The Consumer Defensive sector may include companies involved in tobacco or alcohol production. This screen flags such exposure.'
-      }`;
-    }
+      case 'sector_screen': {
+        const where = fundamentals.industry
+          ? `the "${sector}" sector ("${fundamentals.industry}" industry)`
+          : `the "${sector}" sector`;
+        explanation = `Company operates in ${where}. ${
+          result.passed
+            ? 'This business is permissible under the selected framework.'
+            : 'This business is not permissible under the selected framework.'
+        }`;
+        break;
+      }
 
-    if (result.ruleId === 'bds_companies') {
-      explanation = result.passed
-        ? `This company (${fundamentals.ticker ?? 'N/A'}) is not on the BDS divestment shortlist.`
-        : `This company (${fundamentals.ticker ?? 'N/A'}) is on the BDS divestment shortlist — identified by the BDS movement as complicit in the Israeli occupation, apartheid, or settlements. Consider divesting per the BDS movement's call.`;
+      case 'esg_carbon':
+        explanation = `The company operates in the "${sector}" sector. ${
+          result.passed
+            ? `It is not one of the high-carbon sectors the framework excludes (${(spec.bannedSectors ?? []).join(', ')}). The company passes the carbon emissions screen.`
+            : `This sector is considered high-carbon. The ESG framework excludes companies with significant carbon exposure.`
+        }`;
+        break;
+
+      case 'esg_weapons':
+        explanation = `Company operates in the "${sector}" sector. ${
+          result.passed
+            ? 'This sector does not indicate direct involvement in weapons or defense manufacturing.'
+            : 'The Industrials sector may include companies involved in weapons or defense contracting. This screen flags such exposure.'
+        }`;
+        break;
+
+      case 'esg_tobacco_alcohol':
+        explanation = result.passed
+          ? `${ticker} is not on the framework's list of tobacco and alcohol producers.`
+          : `${ticker} is on the framework's list of tobacco and alcohol producers, which the ESG framework excludes.`;
+        break;
+
+      case 'bds_companies':
+        explanation = result.passed
+          ? `This company (${ticker}) is not on the BDS divestment shortlist.`
+          : `This company (${ticker}) is on the BDS divestment shortlist — identified by the BDS movement as complicit in the Israeli occupation, apartheid, or settlements. Consider divesting per the BDS movement's call.`;
+        break;
+
+      default:
+        // Rules with other IDs (e.g. user-built frameworks): explain by type.
+        if (spec.type === 'sector' || spec.type === 'esg_sector') {
+          explanation = `Company operates in the "${sector}" sector, which ${
+            result.passed ? 'is not' : 'is'
+          } on this framework's excluded list (${(spec.bannedSectors ?? []).join(', ')}).`;
+        } else if (spec.type === 'ticker_list') {
+          explanation = `${ticker} ${result.passed ? 'is not' : 'is'} on this framework's list of ${
+            (spec.bannedTickers ?? []).length
+          } excluded companies.`;
+        }
     }
 
     return { ...result, explanation };
