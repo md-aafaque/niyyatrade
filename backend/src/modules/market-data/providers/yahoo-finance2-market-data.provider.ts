@@ -27,6 +27,8 @@ const SECTOR_MAP: Record<string, string> = {
   Healthcare: 'Healthcare',
 };
 
+type MarketStatus = MarketQuote['marketStatus'];
+
 interface YfQuoteShape {
   symbol?: string;
   regularMarketPrice?: number | null;
@@ -45,36 +47,134 @@ interface YfQuoteSummaryShape {
   assetProfile?: { sector?: string; industry?: string };
 }
 
+type Instant = Date | string | number;
+
+interface TradingWindow {
+  start: Instant;
+  end: Instant;
+}
+
+interface YfChartMeta {
+  symbol?: string;
+  currency?: string;
+  regularMarketPrice?: number | null;
+  regularMarketChangePercent?: number | null;
+  regularMarketTime?: Instant | null;
+  regularMarketVolume?: number | null;
+  fiftyTwoWeekHigh?: number | null;
+  fiftyTwoWeekLow?: number | null;
+  currentTradingPeriod?: {
+    pre?: TradingWindow;
+    regular?: TradingWindow;
+    post?: TradingWindow;
+  };
+}
+
+interface YfSearchQuote {
+  symbol?: string;
+  sector?: string;
+  industry?: string;
+}
+
+/** Fundamentals before schema validation (sector is still a free string). */
+interface FundamentalsDraft {
+  ticker: string;
+  marketCap: number | null;
+  totalAssets: number | null;
+  totalDebt: number | null;
+  cashAndEquivalents: number | null;
+  interestIncome: number | null;
+  totalRevenue: number | null;
+  sector: string | null;
+  industry: string | null;
+  peRatio: number | null;
+  dividendYield: number | null;
+  volume: number | null;
+  week52High: number | null;
+  week52Low: number | null;
+  currency: string;
+}
+
+const finite = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+const toMs = (value: Instant): number => new Date(value).getTime();
+
+/**
+ * Yahoo Finance via yahoo-finance2.
+ *
+ * Yahoo's quote and quoteSummary endpoints need a session "crumb", and the
+ * crumb endpoint answers 429 to many cloud IPs (it does on Render). chart,
+ * search and fundamentalsTimeSeries need no crumb, so when the crumb is
+ * refused this provider serves the same data from those endpoints, and stops
+ * asking for a crumb for a while instead of retrying it on every request.
+ */
 @Injectable()
 export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
   private readonly logger = new Logger(YahooFinance2MarketDataProvider.name);
   private readonly yf: InstanceType<typeof YahooFinance>;
+  private crumbBlockedUntil = 0;
 
   constructor() {
     this.yf = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
   }
 
   private static readonly FETCH_TIMEOUT_MS = 10_000;
+  /** How long to stay on crumb-free endpoints after Yahoo refuses a crumb. */
+  static readonly CRUMB_BACKOFF_MS = 15 * 60_000;
 
   /**
    * Yahoo's client library does not expose a fetch timeout — enforce one here
    * so a hanging upstream call cannot stall order placement or the order watcher.
    */
   private call<T>(promise: Promise<T>): Promise<T> {
-    return Promise.race([
-      promise,
-      new Promise<never>((_, reject) =>
-        setTimeout(
-          () => reject(new Error('Yahoo Finance request timed out')),
-          YahooFinance2MarketDataProvider.FETCH_TIMEOUT_MS,
-        ),
-      ),
-    ]);
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('Yahoo Finance request timed out')),
+        YahooFinance2MarketDataProvider.FETCH_TIMEOUT_MS,
+      );
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  private isCrumbError(err: unknown): boolean {
+    const message = err instanceof Error ? err.message : String(err);
+    return /crumb|cookie|429|too many requests/i.test(message);
+  }
+
+  /**
+   * Runs a crumb-based request. Resolves to null when the crumb is (or just
+   * got) refused, meaning "use the crumb-free path"; other errors propagate
+   * so the next provider in the chain can take over as before.
+   */
+  private async withCrumb<T>(run: () => Promise<T>): Promise<T | null> {
+    if (Date.now() < this.crumbBlockedUntil) return null;
+    try {
+      return await run();
+    } catch (err) {
+      if (!this.isCrumbError(err)) throw err;
+      this.crumbBlockedUntil =
+        Date.now() + YahooFinance2MarketDataProvider.CRUMB_BACKOFF_MS;
+      this.logger.warn(
+        `Yahoo refused a crumb (${(err as Error).message}); using crumb-free endpoints for ${YahooFinance2MarketDataProvider.CRUMB_BACKOFF_MS / 60_000} min`,
+      );
+      return null;
+    }
   }
 
   private normalizeSector(raw: string | undefined | null): string | null {
     if (!raw) return null;
     return SECTOR_MAP[raw] ?? 'Other';
+  }
+
+  /**
+   * Yahoo search writes "Beverages—Brewers"; quoteSummary, and the framework
+   * rule lists, write "Beverages - Brewers".
+   */
+  private normalizeIndustry(raw: string | undefined | null): string | null {
+    if (!raw) return null;
+    return raw.replace(/\s*[\u2013\u2014]\s*/g, ' - ').trim();
   }
 
   private deriveCurrencyFromTicker(ticker: string): string {
@@ -89,9 +189,12 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
     return 'USD';
   }
 
-  private mapMarketState(
-    state: string | undefined,
-  ): 'OPEN' | 'CLOSED' | 'PRE_MARKET' | 'POST_MARKET' | 'UNKNOWN' {
+  /** LSE prices arrive in GBp (pence). */
+  private isPence(currency: string | undefined): boolean {
+    return (currency ?? '').toUpperCase() === 'GBP';
+  }
+
+  private mapMarketState(state: string | undefined): MarketStatus {
     switch (state) {
       case 'REGULAR':
         return 'OPEN';
@@ -106,6 +209,27 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
       default:
         return 'UNKNOWN';
     }
+  }
+
+  /**
+   * chart() carries no marketState, so derive it from the session windows.
+   * A holiday still has a regular window, so it only counts as OPEN once a
+   * trade has printed inside that window.
+   */
+  private marketStatusFromChart(meta: YfChartMeta): MarketStatus {
+    const period = meta.currentTradingPeriod;
+    if (!period?.regular) return 'UNKNOWN';
+    const now = Date.now();
+    const within = (w?: TradingWindow) =>
+      !!w && now >= toMs(w.start) && now < toMs(w.end);
+    if (within(period.regular)) {
+      const lastTrade =
+        meta.regularMarketTime != null ? toMs(meta.regularMarketTime) : NaN;
+      return lastTrade >= toMs(period.regular.start) ? 'OPEN' : 'CLOSED';
+    }
+    if (within(period.pre)) return 'PRE_MARKET';
+    if (within(period.post)) return 'POST_MARKET';
+    return 'CLOSED';
   }
 
   private readonly INTERVAL_MAP: Record<string, string> = {
@@ -165,6 +289,13 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
   }
 
   async getQuote(ticker: string): Promise<MarketQuote> {
+    const viaQuoteApi = await this.withCrumb(() =>
+      this.quoteFromQuoteApi(ticker),
+    );
+    return viaQuoteApi ?? this.quoteFromChart(ticker);
+  }
+
+  private async quoteFromQuoteApi(ticker: string): Promise<MarketQuote> {
     const quote = (await this.call(
       this.yf.quote(ticker),
     )) as unknown as YfQuoteShape;
@@ -172,26 +303,95 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
     if (!quote.regularMarketPrice) {
       throw new Error(`No quote data for ${ticker}`);
     }
-
-    // LSE quotes arrive in GBp (pence): 1 penny == 1 "cent" of a pound, so
-    // priceCents is the raw price and the label normalizes to GBP. Without
-    // this, LSE prices display 100x and the GBp code crashes Intl formatters.
-    const rawCurrency = quote.currency ?? 'USD';
-    const isPence = rawCurrency.toUpperCase() === 'GBP';
-    return MarketQuoteSchema.parse({
-      ticker: quote.symbol?.toUpperCase() ?? ticker.toUpperCase(),
-      priceCents: isPence
-        ? Math.round(quote.regularMarketPrice)
-        : Math.round(quote.regularMarketPrice * 100),
-      changePercent:
-        Math.round((quote.regularMarketChangePercent ?? 0) * 100) / 100,
-      timestamp: new Date().toISOString(),
-      currency: isPence ? 'GBP' : rawCurrency,
+    return this.buildQuote(ticker, {
+      symbol: quote.symbol,
+      price: quote.regularMarketPrice,
+      changePercent: quote.regularMarketChangePercent,
+      currency: quote.currency,
       marketStatus: this.mapMarketState(quote.marketState),
     });
   }
 
+  private async quoteFromChart(ticker: string): Promise<MarketQuote> {
+    const meta = await this.chartMeta(ticker);
+    if (!meta.regularMarketPrice) {
+      throw new Error(`No quote data for ${ticker}`);
+    }
+    return this.buildQuote(ticker, {
+      symbol: meta.symbol,
+      price: meta.regularMarketPrice,
+      changePercent: meta.regularMarketChangePercent,
+      currency: meta.currency,
+      marketStatus: this.marketStatusFromChart(meta),
+    });
+  }
+
+  private buildQuote(
+    ticker: string,
+    q: {
+      symbol?: string;
+      price: number;
+      changePercent?: number | null;
+      currency?: string;
+      marketStatus: MarketStatus;
+    },
+  ): MarketQuote {
+    // LSE quotes arrive in GBp (pence): 1 penny == 1 "cent" of a pound, so
+    // priceCents is the raw price and the label normalizes to GBP. Without
+    // this, LSE prices display 100x and the GBp code crashes Intl formatters.
+    const rawCurrency = q.currency ?? 'USD';
+    const isPence = this.isPence(rawCurrency);
+    return MarketQuoteSchema.parse({
+      ticker: q.symbol?.toUpperCase() ?? ticker.toUpperCase(),
+      priceCents: isPence ? Math.round(q.price) : Math.round(q.price * 100),
+      changePercent: Math.round((q.changePercent ?? 0) * 100) / 100,
+      timestamp: new Date().toISOString(),
+      currency: isPence ? 'GBP' : rawCurrency,
+      marketStatus: q.marketStatus,
+    });
+  }
+
+  /** Price, session windows and 52-week range, without a crumb. */
+  private async chartMeta(ticker: string): Promise<YfChartMeta> {
+    const result = await this.call(
+      this.yf.chart(ticker, {
+        period1: new Date(Date.now() - 7 * 86400000),
+        interval: '1d',
+      }),
+    );
+    return (result as unknown as { meta?: YfChartMeta }).meta ?? {};
+  }
+
+  /** Sector and industry for one symbol from Yahoo search, without a crumb. */
+  private async searchProfile(ticker: string): Promise<YfSearchQuote | null> {
+    try {
+      const result = await this.call(
+        this.yf.search(ticker, { quotesCount: 6, newsCount: 0 }),
+      );
+      const quotes = (result as unknown as { quotes?: YfSearchQuote[] }).quotes;
+      return (
+        (quotes ?? []).find(
+          (q) => q.symbol?.toUpperCase() === ticker.toUpperCase(),
+        ) ?? null
+      );
+    } catch (err) {
+      this.logger.warn(
+        `search failed for ${ticker}: ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
   async getFundamentals(ticker: string): Promise<FinancialFundamentals> {
+    const viaQuoteSummary = await this.withCrumb(() =>
+      this.fundamentalsFromQuoteSummary(ticker),
+    );
+    return viaQuoteSummary ?? this.fundamentalsWithoutCrumb(ticker);
+  }
+
+  private async fundamentalsFromQuoteSummary(
+    ticker: string,
+  ): Promise<FinancialFundamentals> {
     const [quoteSummaryRaw, quoteRaw] = await Promise.all([
       this.call(
         this.yf.quoteSummary(ticker, {
@@ -213,16 +413,16 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
     const keyStats = quoteSummary.defaultKeyStatistics;
     const assetProfile = quoteSummary.assetProfile;
 
-    const base = {
+    const base: FundamentalsDraft = {
       ticker: ticker.toUpperCase(),
       marketCap: summaryDetail?.marketCap ?? null,
       totalAssets: keyStats?.totalAssets ?? null,
       totalDebt: financialData?.totalDebt ?? null,
       cashAndEquivalents: financialData?.totalCash ?? null,
-      interestIncome: null as number | null,
-      totalRevenue: financialData?.totalRevenue ?? null,
+      interestIncome: null,
+      totalRevenue: null,
       sector: this.normalizeSector(assetProfile?.sector),
-      industry: assetProfile?.industry ?? null,
+      industry: this.normalizeIndustry(assetProfile?.industry),
       peRatio: summaryDetail?.trailingPE ?? null,
       dividendYield: summaryDetail?.dividendYield ?? null,
       volume: quote.regularMarketVolume ?? null,
@@ -231,6 +431,79 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
       currency: quote.currency ?? 'USD',
     };
 
+    // Revenue deliberately skips financialData.totalRevenue: that figure is
+    // trailing-twelve-month, and revenue here is one quarter (as from FMP).
+    const { sharesOutstanding } = await this.applyQuarterlyFigures(
+      ticker,
+      base,
+    );
+    base.marketCap ??= this.marketCap(
+      sharesOutstanding,
+      quote.regularMarketPrice,
+      quote.currency,
+    );
+    return FinancialFundamentalsSchema.parse(base);
+  }
+
+  private async fundamentalsWithoutCrumb(
+    ticker: string,
+  ): Promise<FinancialFundamentals> {
+    const [meta, profile] = await Promise.all([
+      this.chartMeta(ticker),
+      this.searchProfile(ticker),
+    ]);
+    const base: FundamentalsDraft = {
+      ticker: ticker.toUpperCase(),
+      marketCap: null,
+      totalAssets: null,
+      totalDebt: null,
+      cashAndEquivalents: null,
+      interestIncome: null,
+      totalRevenue: null,
+      sector: this.normalizeSector(profile?.sector),
+      industry: this.normalizeIndustry(profile?.industry),
+      peRatio: null,
+      dividendYield: null,
+      volume: meta.regularMarketVolume ?? null,
+      week52High: meta.fiftyTwoWeekHigh ?? null,
+      week52Low: meta.fiftyTwoWeekLow ?? null,
+      currency: meta.currency ?? this.deriveCurrencyFromTicker(ticker),
+    };
+
+    const { sharesOutstanding } = await this.applyQuarterlyFigures(
+      ticker,
+      base,
+    );
+    base.marketCap = this.marketCap(
+      sharesOutstanding,
+      meta.regularMarketPrice,
+      meta.currency,
+    );
+    return FinancialFundamentalsSchema.parse(base);
+  }
+
+  /** Shares × price, in the currency the statements are reported in. */
+  private marketCap(
+    shares: number | null,
+    price: number | null | undefined,
+    currency: string | undefined,
+  ): number | null {
+    if (!shares || !price) return null;
+    return Math.round(shares * (this.isPence(currency) ? price / 100 : price));
+  }
+
+  /**
+   * Fills balance-sheet and income figures from the quarterly time series
+   * (no crumb needed) where `base` has none. Revenue is the latest quarter's,
+   * and interest income comes from the same quarter as the revenue it is
+   * compared with, so the interest ratio never divides one quarter of
+   * interest by a year of revenue. Returns the latest share count.
+   */
+  private async applyQuarterlyFigures(
+    ticker: string,
+    base: FundamentalsDraft,
+  ): Promise<{ sharesOutstanding: number | null }> {
+    let sharesOutstanding: number | null = null;
     try {
       const ts = await this.call(
         this.yf.fundamentalsTimeSeries(ticker, {
@@ -240,50 +513,33 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
         }),
       );
 
-      const entries = (ts as unknown as Array<Record<string, unknown>>).filter(
-        (e) => e.periodType === '3M',
+      const newestFirst = (ts as unknown as Array<Record<string, unknown>>)
+        .filter((e) => e.periodType === '3M' && Object.keys(e).length >= 10)
+        .reverse();
+      const revenueOf = (q: Record<string, unknown>) =>
+        finite(q.totalRevenue) ?? finite(q.operatingRevenue);
+
+      const withInterest = newestFirst.find(
+        (q) => finite(q.interestIncome) != null && revenueOf(q) != null,
       );
-      for (let i = entries.length - 1; i >= 0; i--) {
-        const entry = entries[i];
-        if (Object.keys(entry).length < 10) continue;
-        if (
-          base.interestIncome == null &&
-          typeof entry.interestIncome === 'number'
-        ) {
-          base.interestIncome = entry.interestIncome;
-        }
-        if (base.totalAssets == null && typeof entry.totalAssets === 'number') {
-          base.totalAssets = entry.totalAssets;
-        }
-        if (
-          base.totalRevenue == null &&
-          typeof entry.totalRevenue === 'number'
-        ) {
-          base.totalRevenue = entry.totalRevenue;
-        }
-        if (base.totalDebt == null && typeof entry.totalDebt === 'number') {
-          base.totalDebt = entry.totalDebt;
-        }
-        if (
-          base.cashAndEquivalents == null &&
-          typeof entry.cashAndCashEquivalents === 'number'
-        ) {
-          base.cashAndEquivalents = entry.cashAndCashEquivalents;
-        }
-        if (
-          base.interestIncome != null &&
-          base.totalRevenue != null &&
-          base.totalDebt != null
-        )
-          break;
+      if (withInterest) {
+        base.interestIncome = finite(withInterest.interestIncome);
+        base.totalRevenue = revenueOf(withInterest);
+      }
+      for (const q of newestFirst) {
+        base.totalRevenue ??= revenueOf(q);
+        base.totalDebt ??= finite(q.totalDebt);
+        base.totalAssets ??= finite(q.totalAssets);
+        base.cashAndEquivalents ??= finite(q.cashAndCashEquivalents);
+        sharesOutstanding ??=
+          finite(q.ordinarySharesNumber) ?? finite(q.shareIssued);
       }
     } catch (err) {
       this.logger.warn(
         `fundamentalsTimeSeries failed for ${ticker}: ${(err as Error).message}`,
       );
     }
-
-    return FinancialFundamentalsSchema.parse(base);
+    return { sharesOutstanding };
   }
 
   async getCandles(
