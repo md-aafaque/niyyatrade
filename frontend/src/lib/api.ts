@@ -1,6 +1,7 @@
-import axios from "axios";
+import axios, { type InternalAxiosRequestConfig } from "axios";
 import { toast } from "sonner";
 import { useAuthStore, type User } from "@/lib/stores/auth-store";
+import { useServerStatus } from "@/lib/stores/server-status-store";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -18,10 +19,52 @@ export const api = axios.create({
   headers: {
     "Content-Type": "application/json",
   },
-  timeout: 15000,
+  // The free-tier API sleeps after 15 idle minutes; the first request then
+  // waits for it to wake (up to about a minute) rather than failing at 15 s.
+  timeout: 75_000,
   // Send the httpOnly session cookie (nt_auth) on same-site + CORS requests
   withCredentials: true,
 });
+
+// Cold-start detection for the "Waking the server" banner. A call slower
+// than SLOW_MS only means "asleep" if nothing has answered recently: the
+// host sleeps after 15 idle minutes, so a recent answer means it's awake.
+const SLOW_MS = 3_000;
+const AWAKE_WINDOW_MS = 10 * 60 * 1000;
+let lastAnswerAt = 0;
+
+type TimedConfig = InternalAxiosRequestConfig & {
+  _wakeTimer?: ReturnType<typeof setTimeout>;
+};
+
+function serverAnswered(config?: TimedConfig) {
+  clearTimeout(config?._wakeTimer);
+  lastAnswerAt = Date.now();
+  useServerStatus.getState().setWaking(false);
+}
+
+api.interceptors.request.use((config: TimedConfig) => {
+  if (typeof window !== "undefined" && Date.now() - lastAnswerAt > AWAKE_WINDOW_MS) {
+    const startedAt = Date.now();
+    config._wakeTimer = setTimeout(() => {
+      if (lastAnswerAt < startedAt) useServerStatus.getState().setWaking(true);
+    }, SLOW_MS);
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => {
+    serverAnswered(response.config);
+    return response;
+  },
+  (error) => {
+    // An HTTP error is still an answer; a timeout or network error is not.
+    if (error.response) serverAnswered(error.config);
+    else clearTimeout((error.config as TimedConfig | undefined)?._wakeTimer);
+    return Promise.reject(error);
+  },
+);
 
 api.interceptors.request.use((config) => {
   if (typeof window !== "undefined") {
