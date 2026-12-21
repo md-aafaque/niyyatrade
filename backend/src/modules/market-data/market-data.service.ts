@@ -34,8 +34,10 @@ export class MarketDataService {
     private readonly redis: Redis,
   ) {}
 
+  // Bump the version when provider output changes meaning, so stale entries
+  // (fundamentals live 24 h) are not served after a deploy.
   private cacheKey(type: string, ...parts: string[]): string {
-    return `md:${type}:${parts.join(':')}`;
+    return `md:v2:${type}:${parts.join(':')}`;
   }
 
   private async cacheGet<T>(key: string): Promise<T | null> {
