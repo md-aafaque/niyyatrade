@@ -64,13 +64,17 @@ export function generateExplanations(
         }
         break;
 
-      case 'sector_screen':
-        explanation = `Company operates in the "${sector}" sector. ${
+      case 'sector_screen': {
+        const where = fundamentals.industry
+          ? `the "${sector}" sector ("${fundamentals.industry}" industry)`
+          : `the "${sector}" sector`;
+        explanation = `Company operates in ${where}. ${
           result.passed
-            ? 'This sector is permissible under the selected framework.'
-            : 'This sector is not permissible under the selected framework.'
+            ? 'This business is permissible under the selected framework.'
+            : 'This business is not permissible under the selected framework.'
         }`;
         break;
+      }
 
       case 'esg_carbon':
         explanation = `The company operates in the "${sector}" sector. ${

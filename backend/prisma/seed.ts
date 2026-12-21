@@ -113,13 +113,23 @@ const aaoifiDefaultRules = {
       ruleId: "sector_screen",
       name: "Industry Screening",
       operator: "not_in",
+      // Matched exactly against the provider's sector OR industry name
+      // (Yahoo Finance taxonomy). The earlier list ("Conventional Financials",
+      // "Alcohol", "Defense"...) matched nothing the provider returns, so
+      // banks, insurers, brewers and tobacco companies passed this screen.
       bannedSectors: [
-        "Conventional Financials",
-        "Alcohol",
+        // Conventional banking, insurance and capital markets
+        "Financials",
+        "Financial Services",
+        // Alcohol
+        "Beverages - Brewers",
+        "Beverages - Wineries & Distilleries",
+        // Gambling
         "Gambling",
-        "Adult Entertainment",
+        "Resorts & Casinos",
         "Tobacco",
-        "Defense",
+        "Aerospace & Defense",
+        "Adult Entertainment",
       ],
       description:
         "The core business of the company must not be in an impermissible industry.",
