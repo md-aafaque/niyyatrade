@@ -10,7 +10,7 @@ if (!API_URL && process.env.NODE_ENV === "production") {
   // own machine — fail loudly so it gets caught immediately.
   console.error(
     "NEXT_PUBLIC_API_URL is not set. The app cannot reach the backend — " +
-      "set it at build time (e.g. https://niyyatrade-backend.onrender.com/api/v1).",
+      "set it at build time (e.g. https://niyyatrade.onrender.com/api/v1).",
   );
 }
 
