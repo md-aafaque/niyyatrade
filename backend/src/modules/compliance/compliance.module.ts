@@ -3,6 +3,8 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { MarketDataModule } from '../market-data/market-data.module';
 import { ComplianceController } from './compliance.controller';
 import { ComplianceService } from './compliance.service';
+import { CustomFrameworkController } from './custom/custom-framework.controller';
+import { CustomFrameworkService } from './custom/custom-framework.service';
 import { SectorRulePlugin } from './engine/plugins/sector-rule.plugin';
 import { DebtRulePlugin } from './engine/plugins/debt-rule.plugin';
 import { InterestRulePlugin } from './engine/plugins/interest-rule.plugin';
@@ -12,9 +14,10 @@ import { TickerListRulePlugin } from './engine/plugins/ticker-list-rule.plugin';
 
 @Module({
   imports: [PrismaModule, MarketDataModule],
-  controllers: [ComplianceController],
+  controllers: [ComplianceController, CustomFrameworkController],
   providers: [
     ComplianceService,
+    CustomFrameworkService,
     SectorRulePlugin,
     DebtRulePlugin,
     InterestRulePlugin,

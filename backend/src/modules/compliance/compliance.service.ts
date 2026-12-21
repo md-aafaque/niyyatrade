@@ -10,9 +10,9 @@ import type {
 import type { RuleResult } from './engine/interfaces/rule-result.interface';
 import type {
   EvaluationReport,
-  Verdict,
   DataCoverage,
 } from './engine/interfaces/evaluation-report.interface';
+import type { FinancialFundamentals } from '../market-data/acl/market-data.schemas';
 import { generateExplanations } from './engine/template-engine';
 import { computeVerdict } from './engine/verdict';
 
@@ -20,6 +20,22 @@ const CACHE_TTL_EVALUATION = 86400;
 // v2: reports can now be INSUFFICIENT_DATA; never serve ones cached under the
 // old pass-when-data-is-missing rules.
 const CACHE_PREFIX = 'compliance:eval:v2';
+
+export const PREVIEW_FRAMEWORK_ID = 'preview';
+
+interface ResolvedFramework {
+  id: string;
+  slug: string;
+  name: string;
+  defaultRules: unknown;
+  ownerId: string | null;
+  updatedAt: Date;
+}
+
+interface UserAdjustments {
+  overrides: Record<string, number> | null;
+  excludedTickers: string[] | null;
+}
 
 @Injectable()
 export class ComplianceService {
@@ -105,7 +121,7 @@ export class ComplianceService {
   ): Promise<EvaluationReport> {
     const [fundamentals, framework] = await Promise.all([
       this.marketDataService.getFundamentals(ticker),
-      this.resolveFramework(frameworkId),
+      this.resolveFramework(frameworkId, userId),
     ]);
 
     // updatedAt in the key: editing a framework's rules (seed sync, or a
@@ -115,88 +131,20 @@ export class ComplianceService {
     const cached = await this.cacheGet<EvaluationReport>(cacheKey);
     if (cached) return cached;
 
-    const rulesSpecs = framework.defaultRules as {
+    const { rules } = framework.defaultRules as {
       rules: Record<string, RuleSpec>;
     };
-    const ruleEntries = Object.entries(rulesSpecs.rules);
+    const adjustments = userId
+      ? await this.userAdjustments(userId, framework.id)
+      : { overrides: null, excludedTickers: null };
 
-    let overrides: Record<string, number> | null = null;
-    let excludedTickers: string[] | null = null;
-    if (userId) {
-      const userOverride = await this.prisma.frameworkOverride.findUnique({
-        where: { userId_frameworkId: { userId, frameworkId: framework.id } },
-      });
-      if (userOverride) {
-        const raw = userOverride.customThresholds as Record<string, unknown>;
-        const excluded = raw['__excludedTickers'];
-        if (Array.isArray(excluded)) {
-          excludedTickers = excluded.map((t) => String(t).toUpperCase());
-        }
-        const { __excludedTickers: _ignored, ...rest } = raw;
-        void _ignored;
-        overrides = rest as Record<string, number>;
-      }
-    }
-
-    const ruleResults: RuleResult[] = [];
-    // The specs each rule was actually evaluated with (overrides merged in);
-    // explanations and the verdict must describe these, not the defaults.
-    const appliedSpecs: Record<string, RuleSpec> = {};
-    for (const [ruleId, spec] of ruleEntries) {
-      let mergedSpec =
-        overrides && overrides[ruleId] != null
-          ? { ...spec, threshold: overrides[ruleId], ruleId }
-          : { ...spec, ruleId };
-
-      if (
-        excludedTickers &&
-        spec.type === 'ticker_list' &&
-        spec.bannedTickers
-      ) {
-        mergedSpec = {
-          ...mergedSpec,
-          bannedTickers: spec.bannedTickers.filter(
-            (t) => !excludedTickers.includes(t.toUpperCase()),
-          ),
-        };
-      }
-
-      const plugin = this.plugins.find((p) => p.canEvaluate(mergedSpec));
-      if (!plugin) {
-        this.logger.warn(`No plugin found for rule: ${ruleId}`);
-        continue;
-      }
-
-      appliedSpecs[ruleId] = mergedSpec;
-      const result = plugin.evaluate(fundamentals, mergedSpec);
-      ruleResults.push(result);
-    }
-
-    const enrichedResults = generateExplanations(
-      ruleResults,
+    const report = this.buildReport(
+      ticker,
+      framework.id,
       fundamentals,
-      appliedSpecs,
+      rules,
+      adjustments,
     );
-
-    const verdict: Verdict = computeVerdict(enrichedResults, appliedSpecs);
-
-    const totalRules = enrichedResults.length;
-    const withData = enrichedResults.filter((r) => r.dataAvailable).length;
-    const dataCoverage: DataCoverage = {
-      total: totalRules,
-      withData,
-      withoutData: totalRules - withData,
-      percentage:
-        totalRules > 0 ? Math.round((withData / totalRules) * 100) : 0,
-    };
-
-    const report: EvaluationReport = {
-      assetId: ticker.toUpperCase(),
-      frameworkId: framework.id,
-      verdict,
-      rules: enrichedResults,
-      dataCoverage,
-    };
 
     await this.cacheSet(cacheKey, CACHE_TTL_EVALUATION, report);
 
@@ -233,44 +181,162 @@ export class ComplianceService {
     return report;
   }
 
-  async listFrameworks() {
-    return this.prisma.framework.findMany({
-      select: { id: true, slug: true, name: true, defaultRules: true },
+  /**
+   * Evaluates rules that aren't saved yet (the framework builder's preview)
+   * through the same engine. Nothing is cached or audited.
+   */
+  async preview(
+    ticker: string,
+    rules: Record<string, RuleSpec>,
+  ): Promise<EvaluationReport> {
+    const fundamentals = await this.marketDataService.getFundamentals(ticker);
+    return this.buildReport(ticker, PREVIEW_FRAMEWORK_ID, fundamentals, rules, {
+      overrides: null,
+      excludedTickers: null,
     });
   }
 
-  private async resolveFramework(frameworkId?: string) {
-    if (frameworkId) {
-      let framework: {
-        id: string;
-        slug: string;
-        name: string;
-        defaultRules: unknown;
-        updatedAt: Date;
-      } | null = null;
-      try {
-        framework = await this.prisma.framework.findUnique({
-          where: { id: frameworkId },
-        });
-      } catch {
-        // not a valid UUID, try slug
+  /** Built-in frameworks, plus the caller's own custom ones. */
+  async listFrameworks(userId?: string) {
+    const frameworks = await this.prisma.framework.findMany({
+      where: userId
+        ? { OR: [{ ownerId: null }, { ownerId: userId }] }
+        : { ownerId: null },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        defaultRules: true,
+        ownerId: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    return frameworks.map(({ ownerId, ...f }) => ({
+      ...f,
+      isCustom: ownerId !== null,
+    }));
+  }
+
+  private async userAdjustments(
+    userId: string,
+    frameworkId: string,
+  ): Promise<UserAdjustments> {
+    const userOverride = await this.prisma.frameworkOverride.findUnique({
+      where: { userId_frameworkId: { userId, frameworkId } },
+    });
+    if (!userOverride) return { overrides: null, excludedTickers: null };
+
+    const raw = userOverride.customThresholds as Record<string, unknown>;
+    const excluded = raw['__excludedTickers'];
+    const { __excludedTickers: _ignored, ...rest } = raw;
+    void _ignored;
+    return {
+      overrides: rest as Record<string, number>,
+      excludedTickers: Array.isArray(excluded)
+        ? excluded.map((t) => String(t).toUpperCase())
+        : null,
+    };
+  }
+
+  private buildReport(
+    ticker: string,
+    frameworkId: string,
+    fundamentals: FinancialFundamentals,
+    rules: Record<string, RuleSpec>,
+    { overrides, excludedTickers }: UserAdjustments,
+  ): EvaluationReport {
+    const ruleResults: RuleResult[] = [];
+    // The specs each rule was actually evaluated with (overrides merged in);
+    // explanations and the verdict must describe these, not the defaults.
+    const appliedSpecs: Record<string, RuleSpec> = {};
+    for (const [ruleId, spec] of Object.entries(rules)) {
+      let mergedSpec =
+        overrides && overrides[ruleId] != null
+          ? { ...spec, threshold: overrides[ruleId], ruleId }
+          : { ...spec, ruleId };
+
+      if (
+        excludedTickers &&
+        spec.type === 'ticker_list' &&
+        spec.bannedTickers
+      ) {
+        mergedSpec = {
+          ...mergedSpec,
+          bannedTickers: spec.bannedTickers.filter(
+            (t) => !excludedTickers.includes(t.toUpperCase()),
+          ),
+        };
       }
-      if (!framework) {
-        framework = await this.prisma.framework.findFirst({
-          where: { slug: frameworkId },
-        });
+
+      const plugin = this.plugins.find((p) => p.canEvaluate(mergedSpec));
+      if (!plugin) {
+        this.logger.warn(`No plugin found for rule: ${ruleId}`);
+        continue;
       }
+
+      appliedSpecs[ruleId] = mergedSpec;
+      ruleResults.push(plugin.evaluate(fundamentals, mergedSpec));
+    }
+
+    const enrichedResults = generateExplanations(
+      ruleResults,
+      fundamentals,
+      appliedSpecs,
+    );
+
+    const totalRules = enrichedResults.length;
+    const withData = enrichedResults.filter((r) => r.dataAvailable).length;
+    const dataCoverage: DataCoverage = {
+      total: totalRules,
+      withData,
+      withoutData: totalRules - withData,
+      percentage:
+        totalRules > 0 ? Math.round((withData / totalRules) * 100) : 0,
+    };
+
+    return {
+      assetId: ticker.toUpperCase(),
+      frameworkId,
+      verdict: computeVerdict(enrichedResults, appliedSpecs),
+      rules: enrichedResults,
+      dataCoverage,
+    };
+  }
+
+  /**
+   * Finds a framework by id or slug. A custom framework is private to its
+   * owner: anyone else gets the same 404 as for a framework that doesn't
+   * exist, so ids can't be probed.
+   */
+  private async resolveFramework(
+    frameworkId?: string,
+    userId?: string,
+  ): Promise<ResolvedFramework> {
+    if (!frameworkId) {
+      const framework = await this.prisma.framework.findFirst({
+        where: { slug: 'esg' },
+      });
       if (!framework) {
-        throw new NotFoundException(`Framework ${frameworkId} not found`);
+        throw new NotFoundException('No default framework found');
       }
       return framework;
     }
 
-    const framework = await this.prisma.framework.findFirst({
-      where: { slug: 'esg' },
-    });
+    let framework: ResolvedFramework | null = null;
+    try {
+      framework = await this.prisma.framework.findUnique({
+        where: { id: frameworkId },
+      });
+    } catch {
+      // not a valid UUID, try slug
+    }
     if (!framework) {
-      throw new NotFoundException('No default framework found');
+      framework = await this.prisma.framework.findFirst({
+        where: { slug: frameworkId },
+      });
+    }
+    if (!framework || (framework.ownerId && framework.ownerId !== userId)) {
+      throw new NotFoundException(`Framework ${frameworkId} not found`);
     }
     return framework;
   }
