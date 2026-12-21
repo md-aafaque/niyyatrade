@@ -3,34 +3,41 @@
 | Piece | Where | Notes |
 |---|---|---|
 | Frontend | Vercel Hobby, project root `frontend`, production branch `master` | https://niyyatrade.vercel.app |
-| Backend | Render free web service `niyyatrade-backend`, Singapore, from [`backend/render.yaml`](./backend/render.yaml) | https://niyyatrade-backend.onrender.com/api/v1 |
-| Postgres | Neon Free, AWS ap-southeast-1 (Singapore) | pooled URL for the app, direct URL for migrations |
-| Redis | Render Key Value free `niyyatrade-cache`, Singapore, private network | cache, rate-limit counters, order-watcher lock |
+| Backend | Render free web service `niyyatrade` | https://niyyatrade.onrender.com/api/v1 |
+| Postgres | Neon Free | pooled `DATABASE_URL` for the app, direct `DATABASE_URL_UNPOOLED` for migrations |
+| Redis | the service's `REDIS_URL` (a free Render Key Value for fresh setups) | cache, rate-limit counters, order-watcher lock |
 
 Free-tier behaviour to expect:
 
 - **Render** spins the API down after 15 minutes without requests; the next request wakes it in about a minute. The frontend pings `/health/live` as soon as any page loads, waits up to 75 s per request instead of 15 s, and shows "Waking the server (free hosting), about 30 s" whenever a call takes over 3 s while the API hasn't answered in the last 10 minutes. ([Render free tier](https://render.com/docs/free))
 - **No keep-awake cron, on purpose.** The 750 free instance-hours per month are shared by every free service in the Render workspace, and 24/7 would take 744 of them; Neon's free compute (about 400 hours at 0.25 CU) would run out first anyway. A scheduled ping would also stop by itself: GitHub disables scheduled workflows in public repositories after 60 days without activity. ([GitHub docs](https://docs.github.com/actions/managing-workflow-runs/disabling-and-enabling-a-workflow))
 - **Neon** suspends compute after 5 idle minutes and gives each project 100 CU-hours a month (about 400 hours at 0.25 CU). Running out pauses the database until the next month; nothing is deleted. ([Neon plans](https://neon.com/docs/introduction/plans))
-- **Render Key Value** (free) keeps data in memory only, so a restart empties it. Nothing in it needs to survive one.
+- **Render Key Value** (free) keeps data in memory only, so a restart empties it. Nothing in it needs to survive one. Avoid Upstash's free tier for `REDIS_URL`: its 500K commands a month run out, because the order watcher's lock alone uses about 2.9K commands per awake hour.
 
-## 1. Neon (Postgres)
+## 1. Redeploy the existing Render service (production)
 
-1. [console.neon.tech](https://console.neon.tech) → open the project, or **New project** with region **AWS Asia Pacific (Singapore)**.
-2. **Connect** → copy the connection string with **Connection pooling** on (host contains `-pooler`). This is `DATABASE_URL`.
-3. Turn **Connection pooling** off and copy again. This is `DATABASE_URL_UNPOOLED`; Prisma migrations need it, because Neon's pooler runs PgBouncer in transaction mode. ([Neon + Prisma](https://neon.com/docs/guides/prisma))
+The production API is the Render service `niyyatrade`, which already has its database and Redis. Point it at this repository and the new build:
 
-## 2. Render (API + Key Value)
+1. Render → `niyyatrade` → **Settings → Build & Deploy**:
+   - **Source** → Edit → `md-aafaque/niyyatrade`, branch `master`. If the repository isn't listed, give Render's GitHub app access to it: GitHub → Settings → Applications → Render → Configure. ([Render changelog](https://render.com/changelog/change-your-services-backing-repo-or-image-in-the-render-dashboard))
+   - **Root Directory**: `backend`
+   - **Build Command**: `npm ci --include=dev && npx prisma generate && npm run build && npx prisma migrate deploy && npm run prisma:seed`
+   - **Start Command**: `node dist/main`. Migrations and the seed now run at build time instead of on every cold start; a no-op `migrate deploy` alone takes about 14 s.
+   - **Health Check Path**: `/api/v1/health/live`
+2. **Environment**:
+   - `NODE_VERSION` = `24`; `NODE_ENV` = `production`; `FRONTEND_URL` = `https://niyyatrade.vercel.app`.
+   - `JWT_SECRET` must be at least 32 characters in production now. If it's shorter, click **Generate** (this signs everyone out).
+   - If `DATABASE_URL` is a Neon `-pooler` URL, add `DATABASE_URL_UNPOOLED` with the direct string (Neon → **Connect** → Connection pooling off).
+   - Optional: `ADMIN_TOKEN` (Generate) for `POST /assets/enrich`; `FMP_API_KEY`, `UPSTOX_ACCESS_TOKEN`, `RESEND_API_KEY` as before. Without the market-data keys the API runs on Yahoo Finance alone.
+3. **Manual Deploy → Deploy latest commit.** The log should end with `Nest application successfully started`. Then check `https://niyyatrade.onrender.com/api/v1/health`: expect `"status":"ok"`, `"db":"connected"`, `"redis":"connected"`.
 
-1. **New → Blueprint** → repository `md-aafaque/niyyatrade` → branch `master` → **Blueprint Path** `backend/render.yaml`.
-2. Render lists two resources, `niyyatrade-backend` and `niyyatrade-cache`, and asks for the values the Blueprint leaves blank:
-   - `DATABASE_URL` and `DATABASE_URL_UNPOOLED`: the two Neon strings (required).
-   - `FMP_API_KEY`, `UPSTOX_ACCESS_TOKEN`, `RESEND_API_KEY`, `SENTRY_DSN`: optional; leave them empty to skip.
-   `JWT_SECRET` and `ADMIN_TOKEN` are generated by Render, so no secret is ever typed or pasted.
-3. **Deploy Blueprint**. The build installs, compiles, runs `prisma migrate deploy` and seeds the four frameworks (idempotent, so every deploy keeps their rules in sync). The first boot backfills the 10,800-ticker asset universe in the background.
-4. Check `https://niyyatrade-backend.onrender.com/api/v1/health`: expect `"status":"ok"`, `"db":"connected"`, `"redis":"connected"`.
+## 2. Fresh setup (new workspace or region): the Blueprint
 
-If Render reports that the workspace already has its one free Key Value instance, either delete the unused one or point `REDIS_URL` at an existing instance (its **Internal Connection URL**) and remove the `keyvalue` block. If the name `niyyatrade-backend` is taken, Render adds a suffix to the URL; use that URL for `NEXT_PUBLIC_API_URL` in section 3.
+[`backend/render.yaml`](./backend/render.yaml) describes the whole backend: a free web service `niyyatrade-backend` in Singapore, plus a free Key Value instance on the private network.
+
+1. **Neon**: [console.neon.tech](https://console.neon.tech) → **New project**, region **AWS Asia Pacific (Singapore)**. **Connect** → copy the string with **Connection pooling** on (`DATABASE_URL`), then with it off (`DATABASE_URL_UNPOOLED`). Prisma migrations need the direct one, because Neon's pooler runs PgBouncer in transaction mode. ([Neon + Prisma](https://neon.com/docs/guides/prisma))
+2. **Render → New → Blueprint** → `md-aafaque/niyyatrade`, branch `master`, **Blueprint Path** `backend/render.yaml`. Paste the two Neon strings; leave the optional keys empty if unused. `JWT_SECRET` and `ADMIN_TOKEN` are generated by Render. **Deploy Blueprint.** The first boot backfills the 10,800-ticker universe in the background.
+3. Render allows one free Key Value per workspace. If another service already uses it, set `REDIS_URL` to that instance's **Internal Connection URL** and remove the `keyvalue` block. Use the new service's URL for `NEXT_PUBLIC_API_URL` below.
 
 ## 3. Vercel (frontend)
 
@@ -38,7 +45,7 @@ If Render reports that the workspace already has its one free Key Value instance
 2. Project → **Settings → Git**: disconnect the old repository and connect `md-aafaque/niyyatrade`. **Settings → Build and Deployment**: Root Directory `frontend`.
 3. **Settings → Environments → Production → Branch Tracking**: `master`.
 4. **Settings → Environment Variables** (Production):
-   - `NEXT_PUBLIC_API_URL` = `https://niyyatrade-backend.onrender.com/api/v1`
+   - `NEXT_PUBLIC_API_URL` = `https://niyyatrade.onrender.com/api/v1` (already set for the live site; keep it)
    - `NEXT_PUBLIC_SITE_URL` = `https://niyyatrade.vercel.app` (canonical URL, Open Graph image, sitemap)
    - `NEXT_PUBLIC_SENTRY_DSN` (optional)
 5. **Deployments → Redeploy** the latest production deployment. `NEXT_PUBLIC_*` values are baked in at build time, so changing them needs a rebuild.
@@ -66,6 +73,6 @@ Without `FMP_API_KEY` and `UPSTOX_ACCESS_TOKEN` the API serves all market data f
 ## Operations
 
 - **Health:** `/api/v1/health` (DB + Redis), `/api/v1/health/live` (process up; Render's health check), `/api/v1/health/ready`.
-- **Logs and deploys:** Render → `niyyatrade-backend` → Logs / Events. Pushes to `master` that touch `backend/` redeploy automatically.
-- **Backfill unknown sectors:** `curl -X POST -H "X-Admin-Token: <ADMIN_TOKEN>" "https://niyyatrade-backend.onrender.com/api/v1/assets/enrich?limit=25"`. The token is in Render → Environment.
+- **Logs and deploys:** Render → `niyyatrade` → Logs / Events. Pushes to `master` that touch `backend/` redeploy automatically.
+- **Backfill unknown sectors:** `curl -X POST -H "X-Admin-Token: <ADMIN_TOKEN>" "https://niyyatrade.onrender.com/api/v1/assets/enrich?limit=25"`. The token is in Render → Environment.
 - **Rotating secrets:** change the value in Render and redeploy. Rotating `JWT_SECRET` signs everyone out.

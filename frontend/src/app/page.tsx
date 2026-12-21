@@ -5,6 +5,7 @@ import { FeatureCard } from "@/components/landing/feature-card";
 import { LandingFooter } from "@/components/landing/footer";
 import { LandingRedirect } from "@/components/landing/landing-redirect";
 import { LandingNav } from "@/components/landing/landing-nav";
+import { SITE_URL } from "@/lib/site";
 
 const features = [
   {
@@ -51,15 +52,15 @@ const JSON_LD = {
     {
       "@type": "Organization",
       name: "NiyyaTrade",
-      url: "https://niyyatrade.com",
-      logo: "https://niyyatrade.com/logo.png",
+      url: SITE_URL,
+      logo: `${SITE_URL}/logo.png`,
       description:
         "Framework-driven paper trading platform with transparent ESG, Shariah (AAOIFI), and BDS compliance screening.",
     },
     {
       "@type": "WebSite",
       name: "NiyyaTrade",
-      url: "https://niyyatrade.com",
+      url: SITE_URL,
     },
   ],
 };

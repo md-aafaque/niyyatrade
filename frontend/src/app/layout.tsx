@@ -4,8 +4,7 @@ import { QueryProvider } from "@/providers/query-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "sonner";
 import { ServerWakeBanner } from "@/components/layout/server-wake-banner";
-
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://niyyatrade.com";
+import { SITE_URL } from "@/lib/site";
 
 export const viewport = {
   width: "device-width",
