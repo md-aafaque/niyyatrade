@@ -1,13 +1,30 @@
 # NiyyaTrade — Trade with Intention. Invest with Ethics.
 
-> A compliance-aware paper-trading platform. Simulate real portfolios with real market data, and have every trade evaluated against pluggable, explainable ethical frameworks — Halal (AAOIFI), ESG/Ethical, and Standard.
+> A compliance-aware paper-trading platform. Simulate real portfolios with real market data, and have every trade evaluated against pluggable, explainable ethical frameworks (Halal AAOIFI, ESG, BDS) or one you build yourself.
 
+[![Live demo](https://img.shields.io/badge/live%20demo-niyyatrade.vercel.app-22c55e)](https://niyyatrade.vercel.app)
 [![Frontend](https://img.shields.io/badge/frontend-Next.js%2016-black)](./frontend)
 [![Backend](https://img.shields.io/badge/backend-NestJS%2011-red)](./backend)
 [![Database](https://img.shields.io/badge/database-PostgreSQL%2016-blue)](./docker-compose.yml)
 [![Cache](https://img.shields.io/badge/cache-Redis%207-red)](./docker-compose.yml)
 [![TypeScript](https://img.shields.io/badge/language-TypeScript%205-3178c6)](https://www.typescriptlang.org/)
-[![License](https://img.shields.io/badge/license-Private-lightgrey)](#license)
+[![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)](#22-disclaimer--license)
+
+**Live demo: [niyyatrade.vercel.app](https://niyyatrade.vercel.app).** No sign-up needed to look around.
+
+**Try it in two minutes**
+
+1. Look up a ticker as a guest (`AAPL`, `RELIANCE`, `MO`) and read its verdict under each framework, rule by rule.
+2. Create a free account for $100,000 of virtual cash, then trade: market orders while the exchange is open, limit orders at any time.
+3. Open **Compliance → Create Custom**, build your own framework, preview it on any ticker, and save it to screen your portfolio.
+
+> The API runs on a free host that sleeps when idle, so the first visit after a quiet spell takes 30–60 seconds; the site shows a "Waking the server" banner meanwhile.
+
+| Explainable verdicts, side by side | Portfolio with compliance health |
+|---|---|
+| ![AAPL under ESG, AAOIFI and BDS: AAOIFI reports insufficient data rather than guessing](docs/screenshots/asset-compliance.jpg) | ![Portfolio with positions, P&L and a compliance gauge](docs/screenshots/portfolio.jpg) |
+| **Build your own framework** | **Landing page** |
+| ![Custom framework builder previewing MO](docs/screenshots/framework-builder.jpg) | ![Landing page with ticker lookup](docs/screenshots/landing.jpg) |
 
 ---
 
@@ -57,7 +74,7 @@ Most paper-trading simulators teach mechanics: click buy, watch a number go up. 
 
 Every investing action flows through a **Compliance Framework Engine** — a pluggable, compiler-style pipeline that evaluates a stock against real investment frameworks, does the math at runtime, and explains itself in plain English:
 
-> "Trade **rejected**" → *"Trade flagged because Total Debt ($110B) ÷ 12-mo avg Market Cap ($2.5T) = 4.4%, vs. your Halal threshold of 33.33%… here's what that means and what to watch."*
+> "Trade **rejected**" → *"Trade flagged because Total Debt ($110B) ÷ Market Cap ($2.5T) = 4.4%, vs. your Halal threshold of 33.33%… here's what that means and what to watch."*
 
 ### Positioning
 
@@ -90,21 +107,22 @@ Design influences (studied, never cloned): TradingView (density), Zerodha Kite (
 ## 3. Feature tour
 
 ### Compliance & frameworks
-- **3 frameworks out of the box:** `Standard` (no filters), `Ethical/ESG` (sector bans + data-coverage warnings), `Halal AAOIFI` (debt, receivables, interest-income ratios + industry exclusions).
-- **Per-asset evaluation** with verdicts: `COMPLIANT` / `NON_COMPLIANT` / `PARTIALLY_COMPLIANT` / `INSUFFICIENT_DATA`, overall 0–1 score, per-rule pass/fail, human-readable explanations, recommendations, educational notes.
-- **Framework switching** with instant re-evaluation; **user overrides** for custom thresholds (e.g., debt ÷ Total Assets at 30% instead of ÷ Market Cap at 33.33%).
+- **4 frameworks out of the box:** `Standard` (no filters), `ESG` (sector bans, a tobacco/alcohol company list, and two disclosed criteria that have no data source yet), `Halal AAOIFI` (industry screen, debt and interest-income ratios), and `BDS Divestment` (company list).
+- **Custom frameworks:** users build their own from the same rule plugins (industry screen, debt ratio, interest income, excluded companies), set thresholds, preview the verdict on any ticker, and save it; it is private to them and screens every asset page and their portfolio.
+- **Per-asset evaluation** with verdicts `COMPLIANT` / `NON_COMPLIANT` / `INSUFFICIENT_DATA`, per-rule pass/fail with the actual value and threshold, plain-English explanations, and data coverage.
+- **Framework switching** with instant re-evaluation; **user overrides** for thresholds (e.g., a 30% debt limit instead of 33.33%).
 - **Compliance history:** every evaluation persisted as a `ComplianceAudit` (inputs, outputs, framework version, timestamp).
 - **Portfolio compliance score** aggregated across positions.
 
 ### Paper trading
 - **$100,000 virtual cash** on signup (`availableCashCents` as `BIGINT` cents).
-- **Market + limit orders** with `PENDING → EXECUTED / FAILED / CANCELLED` lifecycle, 2.5s order-watcher polling, expiry handling.
+- **Market + limit orders** with `PENDING → EXECUTED / FAILED / CANCELLED` lifecycle: market orders fill while the exchange is open, limit orders are accepted any time and filled by a 2.5 s order watcher during market hours, expiring after 7 days.
 - **Fractional shares** via `DECIMAL(15,6)` + `decimal.js` — no floating-point dust.
 - **ACID ledger:** volume-weighted average cost basis, immutable `Transaction` rows, reconstructable history for statements/tax later.
 - **Short-sell guard** for Halal mode; cross-currency trades with FX conversion (no balance corruption).
 
 ### Market data & portfolio
-- **Real-time-ish quotes + candles + search** across NASDAQ, NYSE, NSE, BSE, LSE and more, with `ExchangeBadge` and `MarketStatusBadge` (Open / Closed / Pre / After-hours).
+- **Real-time-ish quotes + candles + search** across NASDAQ, NYSE, NSE, BSE, LSE and more (a 10,800-ticker universe), with `ExchangeBadge` and `MarketStatusBadge` (Open / Closed / Pre / After-hours).
 - **Multi-currency portfolios** (USD base + user currency) via daily `FxDailyRate` snapshots with stale-cache fallback.
 - **Watchlists**, asset pages with `AssetHeader`, `KeyStats`, TradingView Lightweight Charts, `ComplianceCard` + `RuleAccordion`.
 - **Dashboard:** P&L (realized/unrealized), positions table, diversification at a glance.
@@ -147,26 +165,25 @@ sequenceDiagram
 
 | Principle | How it's enforced |
 |---|---|
-| **Pluggable** | Every rule implements `IRuleEvaluator { getRuleId(), evaluate(fundamentals, config) }`. Engine instantiates via factory/DI from string IDs in DB. New framework = ~3 classes + 1 DB row. Zero changes to engine, API, or frontend. |
-| **Configuration over code** | Thresholds live in `Framework.defaultRules` (JSONB) + per-user `FrameworkOverride.customThresholds` (JSONB, deep-merged). Non-engineers can tune without deploys. Versioned for auditability. |
+| **Pluggable** | Every rule plugin implements `IRuleEvaluator { canEvaluate(rule), evaluate(fundamentals, rule) }` and is registered through DI; the engine picks the plugin that accepts each rule in the framework's JSON. A new framework that reuses existing rule types is one DB row (users build them in the UI); a new rule type is one plugin class. Zero changes to engine, API, or frontend. |
+| **Configuration over code** | Thresholds and lists live in `Framework.defaultRules` (JSONB); per-user `FrameworkOverride.customThresholds` (JSONB) replaces thresholds rule by rule. Tunable without deploys; cached reports are keyed by the framework's `updatedAt`, so a rule change is never served stale. |
 | **Explainable** | Backend generates interpolated strings at runtime (`"Total debt $X ÷ $Y = Z%, vs. limit W%"`). Frontend stays dumb — renders the contract. Updating copy needs no frontend deploy. |
-| **Auditable** | Every run writes `ComplianceAudit { verdict, rules JSON, evaluatedAt }`. Users can review full history. |
-| **Safe degradation** | Missing upstream fields map to `null`, **never `0`**. A `null` forces `passed: null` → overall verdict `INSUFFICIENT_DATA` with *"Q3 Total Debt missing from provider"* messaging. No false Halal passes. |
+| **Auditable** | Every evaluation by a signed-in user writes `ComplianceAudit { verdict, rules JSON, evaluatedAt }`, for built-in and custom frameworks alike. Users can review full history. |
+| **Fails closed** | Missing upstream fields map to `null`, **never `0`**. A rule that can't run reports `dataAvailable: false`, and any such check makes the overall verdict `INSUFFICIENT_DATA` ("treat as unverified, not compliant"), unless another rule already failed on real data. Criteria with no data source yet are disclosed but don't decide the verdict. No false Halal passes. |
 
 ### AAOIFI Halal defaults (MVP)
 
-| Rule ID | Check | Formula | Default | Severity |
-|---|---|---|---|---|
-| `halal-industry` | Business-activity screen | `industry ∈ bannedSectors?` | Bans Alcohol, Gambling, Adult, Pork, Conventional Finance/Insurance, Defense (configurable) | CRITICAL |
-| `halal-debt` | Leverage screen | `totalDebt / marketCap (TTM avg)` | ≤ 33.33% | CRITICAL |
-| `halal-interest-income` | Purity of income | `interestIncome / totalRevenue` | ≤ 5.00% | CRITICAL |
-| `halal-receivables` / `other-income` | Balance-sheet hygiene | `receivables / marketCap`, `non-compliant income / revenue` | ≤ 45% / ≤ 5% | CRITICAL / WARNING |
+| Rule ID | Check | Formula | Default |
+|---|---|---|---|
+| `sector_screen` | Business-activity screen | provider's sector **or** industry ∈ excluded list | Financials (banks, insurance, capital markets), brewers, wineries & distilleries, gambling, resorts & casinos, tobacco, aerospace & defense, adult entertainment |
+| `debt_to_equity` | Leverage screen | `totalDebt / marketCap` (current market cap as a proxy for the 12-month average; total assets if market cap is unusable) | < 33.33% |
+| `interest_income` | Purity of income | `interestIncome / totalRevenue` | < 5% |
 
-Example (AAPL): `COMPLIANT ✓, score 0.92` — Debt 0.30 ≤ 0.33 ✓, Receivables 1.8% ✓, Interest income ~1% ✓, Industry `Consumer Electronics` not excluded ✓, plus *"watch debt — 0.30 is close to 0.33"* and a note on the Hadith basis for the 33% rule.
+Examples (live data, December 2026): **MSFT** `COMPLIANT`; **MO** `NON_COMPLIANT` (Tobacco industry); **JPM** `NON_COMPLIANT` (Financials); **AAPL** `INSUFFICIENT_DATA`: industry and debt (1.9% of market cap) pass, but the provider has no interest-income figure, so the engine refuses to call it compliant.
 
 ### Why recruiters care
 
-Domain mastery (AAOIFI + compiler pipelines + factory patterns), design for trust (`INSUFFICIENT_DATA`), and scalable architecture (Halal today, ESG tomorrow, custom user frameworks next — engine untouched).
+Domain mastery (AAOIFI + compiler pipelines + factory patterns), design for trust (`INSUFFICIENT_DATA`), and scalable architecture (Halal, ESG, BDS and user-built frameworks all run on the same engine, untouched).
 
 ---
 
@@ -179,7 +196,7 @@ Strictly isolated bounded context — it knows **quantities, prices, cash**. It 
 ### Execution pipeline (`POST /portfolio/orders`)
 
 1. **Validate:** qty > 0, ticker exists, buying power (`qty × price ≤ available_cash_cents`), ownership on sells (`position.qty ≥ order.qty`).
-2. **Market-hours check:** if closed → `PENDING` + BullMQ/Redis delayed job for next 9:30 AM ET open; if open → execute now.
+2. **Market-hours check:** market orders execute only while the exchange is open (otherwise they're rejected with a hint to place a limit order). Limit orders are accepted any time and stay `PENDING` (7-day expiry); an order watcher polls Postgres every 2.5 s under a single-runner Redis lock and fills them at the market price once the limit is reached during market hours.
 3. **Execute inside one Postgres transaction:**
    - `SELECT … FOR UPDATE` lock the `Portfolio` row
    - Fetch exact quote (**before** the lock where possible — never hold DB locks during network I/O)
@@ -205,16 +222,17 @@ Two simultaneous $1,000 buys on $1,000 cash: without locking both read $1,000 an
 ### Multi-provider with graceful degradation
 
 ```
-Yahoo Finance 2 (primary) → FMP (fallback) → Upstox (Indian equities NSE/BSE) → Mock (dev only, fail-fast in prod)
+Yahoo Finance 2 (primary) → FMP (fallback) → Upstox (Indian equities NSE/BSE) → Mock (development only)
 ```
 
 - **`MultiMarketDataProvider`** fans out search intelligently (Indian tickers prefer Upstox path), dedupes, normalizes to one DTO.
 - **Anti-Corruption Layer:** every upstream payload validated by **Zod** before touching the domain. Schema changes upstream → instant alert, not silent mis-evaluation.
 - **Redis caching:** quotes/candles/fundamentals cached (24h for compliance inputs); **stale-cache fallback** serves last-known-good on vendor outage; **request coalescing** prevents thundering herds (100 simultaneous AAPL requests → 1 upstream call).
-- **Timeouts:** 10s fetch guards; `KEYS`-scan invalidation being migrated to `SCAN`/versioned keys.
+- **Timeouts:** 10 s fetch guards; cache invalidation uses `SCAN` (never `KEYS`).
+- **Production without paid keys:** with no FMP key or Upstox token the API runs on Yahoo alone; a missing fallback fails over instead of ever serving mock prices.
 - **FX service:** daily cron snapshots `FxDailyRate { date, base USD, rates JSON, source }` for multi-currency conversion with offline fallback.
 
-Supported: NASDAQ / NYSE / NSE / BSE / LSE + more via Yahoo; INR via Upstox (note: token refresh is manual today — see Roadmap).
+Supported: NASDAQ / NYSE / NSE / BSE / LSE + more via Yahoo; NSE/BSE fallback via Upstox (an extended Upstox token lasts one year).
 
 ---
 
@@ -232,7 +250,7 @@ flowchart TB
       Controllers --> Services --> Prisma
       Compliance[Compliance Engine] -.-> MarketData
       Trading[Trading Engine] -.-> MarketData
-      Trading --> RedisQ[(Redis / BullMQ)]
+      Trading --> RedisQ[(Redis: cache, rate limits, watcher lock)]
     end
     APIClient -->|JWT + X-Request-ID| Controllers
     Prisma --> PG[(PostgreSQL 16)]
@@ -263,7 +281,7 @@ The `Portfolio` is deliberately **agnostic**: just `Positions`. Compliance happe
 | `auth` | Register/login/refresh, JWT strategy with `tokenVersion` revocation, guards |
 | `identity` | `/auth/me`, profile, password change, currency switching (with portfolio wipe) |
 | `trading` | Orders, positions, transactions, `OrderWatcherService`, ledger math |
-| `compliance` | Engine core, rule evaluators, overrides, audits |
+| `compliance` | Engine core, rule plugins, overrides, audits, custom-framework CRUD + preview |
 | `market-data` | Providers (Yahoo/FMP/Upstox/Multi/Mock), Zod ACL, Redis cache |
 | `fx` | Daily FX cron, conversion utilities |
 | `portfolio` / `watchlist` / `history` / `asset` | Dashboard reads, watchlist CRUD, statements |
@@ -279,7 +297,7 @@ Cross-cutting: `Helmet`, global `ValidationPipe`, Throttler rate limits, `X-Requ
 - **State split:** TanStack Query v5 = server state (portfolio, quotes, compliance — caching, deduping, background refetch, invalidation on logout); Zustand = client UI state only (modals, filters). Redux explicitly rejected.
 - **Suspense streaming:** Asset page wraps Chart + ComplianceCard in independent `<Suspense>` boundaries — parallel stream, no waterfall.
 - **Imperative safety:** Lightweight Charts wrapped in `React.memo` + `useRef` + `useEffect` init with rigorous cleanup (no canvas memory leaks).
-- **Security headers** via `middleware.ts`; Sentry tunnel fixed so client events actually arrive.
+- **Security headers and route guard** via `proxy.ts` (Next 16's name for middleware); Sentry tunnel fixed so client events actually arrive.
 
 ---
 
@@ -293,7 +311,7 @@ Cross-cutting: `Helmet`, global `ValidationPipe`, Throttler rate limits, `X-Requ
 | Charts | **TradingView Lightweight Charts 5** | Industry standard, light, themeable |
 | Backend | **NestJS 11**, **TypeScript 5.7** | Modules + DI ideal for DDD monolith; end-to-end types |
 | ORM / DB | **Prisma 7.8**, **PostgreSQL 16** | Type-safe access, migrations, ACID ledgers + JSONB configs |
-| Cache / Jobs | **Redis 7**, **ioredis**, BullMQ-style watcher | Quotes, compliance cache, delayed order jobs |
+| Cache / Jobs | **Redis 7**, **ioredis**, Postgres-polling order watcher | Quote and compliance cache, rate-limit counters, single-runner watcher lock |
 | Market data | **yahoo-finance2 v4**, FMP, Upstox | Primary + fallback + India coverage |
 | Auth | JWT (access + refresh, `tokenVersion` revocation), **bcryptjs**, passport-jwt | Stateless + instantly revocable on password change/reset |
 | Validation | **Zod 4**, class-validator/transformer | Runtime safety at system boundaries |
@@ -301,7 +319,7 @@ Cross-cutting: `Helmet`, global `ValidationPipe`, Throttler rate limits, `X-Requ
 | Mail | **Resend** | Password-reset delivery |
 | Math | **decimal.js** | Exact financial arithmetic |
 | Testing | Jest 30 (BE), Playwright (FE e2e) | Unit + e2e |
-| Infra | Docker Compose, Render (BE), Vercel (FE), GitHub Actions CI | Boring, cheap, scalable-enough |
+| Infra | Docker Compose, Render (BE), Neon (Postgres), Vercel (FE), GitHub Actions CI | Free tiers that don't expire |
 
 ---
 
@@ -330,6 +348,7 @@ erDiagram
 Highlights:
 
 - **Money as `BIGINT` cents** (`availableCashCents`, `targetPriceCents`, `executedPriceCents`, `pricePerShareCents`, `totalAmountCents`); **qty as `DECIMAL(15,6)`**; UUID PKs.
+- **User-owned frameworks:** `Framework.ownerId` (null = built-in) lets custom frameworks reuse the engine, audits and overrides.
 - **Hybrid relational + JSONB:** strict tables for ledgers (ACID), flexible `Framework.defaultRules` / `FrameworkOverride.customThresholds` / `ComplianceAudit.rules` / `FxDailyRate.rates` JSON for extensibility.
 - **Enums:** `OrderSide {BUY, SELL}`, `OrderStatus {PENDING, EXECUTED, FAILED, CANCELLED}`, `TransactionType {BUY, SELL, DIVIDEND}` (dividends reserved — see Roadmap).
 - **Indexes** on `(portfolioId, status)`, `(portfolioId, createdAt)`, `(userId, evaluatedAt)`, `(sector, exchange)` etc. for dashboard/search speed.
@@ -343,15 +362,17 @@ Swagger/OpenAPI at **`/docs`** when backend runs (gate to non-prod recommended).
 
 | Domain | Method & path | Purpose |
 |---|---|---|
-| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout` | Create session, rotate JWT |
-| Auth | `POST /auth/password-reset/request`, `POST /auth/password-reset/confirm` | Resend-based reset (bumps `tokenVersion`, revoking all sessions) |
-| Identity | `GET /auth/me`, `PATCH /users/me`, `POST /users/change-password`, `POST /users/currency` | Profile, credentials, currency (wipes portfolio) |
-| Market | `GET /market/search?q=`, `GET /market/quote/:ticker`, `GET /market/candles/:ticker?interval=` | Search, quote + marketStatus, OHLC |
-| Compliance | `GET /compliance/evaluate/:ticker`, `GET /compliance/history`, `GET /frameworks`, `PATCH /frameworks/:id/overrides` | Evaluate, audit trail, list/switch/tune frameworks |
-| Trading | `POST /portfolio/orders`, `GET /portfolio/orders`, `DELETE /portfolio/orders/:id` | Place/list/cancel orders |
-| Trading | `GET /portfolio`, `GET /portfolio/positions`, `GET /portfolio/transactions`, `POST /portfolio/reset` | Dashboard, ledger, reset to $100k |
-| Watchlist | `GET /watchlists`, `POST /watchlists`, `POST /watchlists/:id/items`, `DELETE …/items/:ticker` | CRUD + tickers |
-| FX | `GET /fx/rates` | Daily snapshot for conversion |
+| Auth | `POST /auth/register`, `POST /auth/login`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` | Create session, rotate JWT |
+| Auth | `POST /auth/forgot-password`, `POST /auth/reset-password` | Resend-based reset (bumps `tokenVersion`, revoking all sessions) |
+| Identity | `GET /users/me`, `PUT /users/me/profile`, `PUT /users/me/password`, `PUT/DELETE /users/me/frameworks/active`, `GET/PUT /users/me/framework-prefs` | Profile, currency (wipes portfolio), password, active framework, threshold overrides |
+| Market | `GET /market-data/search?q=`, `GET /market-data/quotes?tickers=`, `GET /market-data/:ticker/quote`, `/fundamentals`, `/candles?resolution=`, `/depth` | Search, batch + single quotes with marketStatus, fundamentals, OHLC |
+| Assets | `GET /assets/search`, `POST /assets/enrich` (admin token) | Universe search with sector/exchange filters; sector backfill |
+| Compliance | `GET /compliance`, `GET /compliance/evaluate?ticker=&frameworkId=` | List frameworks (built-ins + your own), evaluate |
+| Custom frameworks | `GET/POST /frameworks/custom`, `PUT/DELETE /frameworks/custom/:id`, `POST /frameworks/custom/preview` | Build, edit, delete, preview unsaved rules |
+| Trading | `GET /portfolio`, `POST /portfolio/orders`, `DELETE /portfolio/orders/:id`, `POST /portfolio/reset` | Dashboard, place/cancel orders, reset to the starting balance |
+| History | `GET /history/orders`, `GET /history/compliance` | Order history, compliance audit trail |
+| Watchlist | `GET /watchlist`, `POST /watchlist`, `DELETE /watchlist/:ticker` | Watchlist with tickers |
+| FX | `GET /fx/latest` | Daily snapshot for conversion |
 | Health | `GET /health`, `GET /health/live`, `GET /health/ready` | Render probes + deploy checks |
 
 Conventions: JWT Bearer (HttpOnly-ready), standardized error envelope (no internal leaks), throttling per-route, `X-Request-ID` echoed for traceability, pagination on lists.
@@ -364,14 +385,15 @@ Conventions: JWT Bearer (HttpOnly-ready), standardized error envelope (no intern
 frontend/src/
 ├── app/
 │   ├── page.tsx                  # Landing (hero, frameworks, CTA)
-│   ├── (app)/                    # Authed shell: Sidebar + TopNav + Cmd+K
-│   │   ├── dashboard/            # DashboardSummary + PortfolioTable + compliance rollup
-│   │   ├── asset/[ticker]/       # AssetHeader + AssetChart + ComplianceCard + OrderTicket
+│   ├── (app)/                    # App shell: Sidebar + TopNav + Cmd+K (guests can browse)
+│   │   ├── portfolio/            # DashboardSummary + PortfolioTable + compliance gauge
+│   │   ├── assets/[ticker]/      # AssetHeader + chart + framework tabs + OrderTicket
 │   │   ├── markets/              # Screener table with ExchangeBadge + MarketStatusBadge
 │   │   ├── watchlist/            # WatchlistTable
-│   │   ├── frameworks/           # FrameworkCard + FrameworkDetail + overrides
+│   │   ├── frameworks/           # Framework cards, rules + overrides, custom framework builder
+│   │   ├── history/              # Orders + compliance audit trail
 │   │   └── settings/             # Profile, framework, currency, password
-│   ├── (auth)/login, register, reset-password/
+│   ├── (auth)/login, register, forgot-password, reset-password/
 │   ├── privacy/ terms/           # Static legal
 │   └── sitemap.ts robots.ts opengraph-image.tsx
 ├── components/
@@ -382,7 +404,7 @@ frontend/src/
 │   ├── hooks/     # React Query hooks (quoteKeys, searchKeys, portfolioKeys…)
 │   └── utils.ts   # Currency/number formatters, FX helpers
 ├── providers/     # QueryClient, theme, toaster, Sentry
-└── middleware.ts  # Security headers
+└── proxy.ts       # Security headers + route guard (Next 16 "proxy", formerly middleware)
 ```
 
 Routes render framework-agnostically: `ComplianceCard` + `RuleAccordion` consume the standard `EvaluationReport` — no `if (halal)` branches in UI.
@@ -410,8 +432,8 @@ Routes render framework-agnostically: `ComplianceCard` + `RuleAccordion` consume
 
 ```bash
 # 1. Clone
-git clone https://github.com/aafaque2/trading-platform.git
-cd trading-platform
+git clone https://github.com/md-aafaque/niyyatrade.git
+cd niyyatrade
 
 # 2. Start infra (Postgres 16 + Redis 7)
 docker compose up -d
@@ -423,8 +445,10 @@ cp .env.example .env
 # Set REDIS_URL=redis://localhost:6379  +  JWT_SECRET (32+ chars)  +  FRONTEND_URL=http://localhost:3000
 npm install
 npx prisma generate
-npx prisma migrate dev --name init
+npx prisma migrate deploy   # apply the migrations
+npm run prisma:seed         # the 4 built-in frameworks
 npm run start:dev   # → http://localhost:4000/api/v1  ·  docs at /docs
+                    # the 10,800-ticker universe loads in the background on first boot
 
 # 4. Frontend (new terminal)
 cd ../frontend
@@ -449,14 +473,16 @@ docker run -d --name niyyatrade-redis -p 6379:6379 redis:7-alpine
 
 | Var | Required | Description |
 |---|---|---|
-| `DATABASE_URL` | Yes | Postgres connection string (add `?sslmode=require` on Render) |
+| `DATABASE_URL` | Yes | Postgres connection string (Neon: the pooled one) |
+| `DATABASE_URL_UNPOOLED` | Neon | Direct connection string, used by `prisma migrate` |
 | `REDIS_URL` | Yes | Redis connection string |
-| `JWT_SECRET` | Yes | 32+ char signing secret |
+| `JWT_SECRET` | Yes | Signing secret: 16+ chars locally, 32+ in production |
 | `JWT_EXPIRES_IN` | No | Default `7d` |
 | `FRONTEND_URL` | Yes | CORS origin (must match Vercel URL in prod) |
 | `PORT` | No | Default `4000` |
 | `FMP_API_KEY` | No | Fallback market-data provider |
-| `UPSTOX_ACCESS_TOKEN` | No | NSE/BSE quotes (manual daily refresh today) |
+| `UPSTOX_ACCESS_TOKEN` | No | NSE/BSE fallback (an extended token lasts one year) |
+| `ADMIN_TOKEN` | No | Enables `POST /assets/enrich` (send it as `X-Admin-Token`) |
 | `RESEND_API_KEY` / `MAIL_FROM` | No | Password-reset emails |
 | `SENTRY_DSN` | No | Error tracking |
 | `LOG_LEVEL` | No | Pino level, default `info` |
@@ -480,17 +506,17 @@ docker run -d --name niyyatrade-redis -p 6379:6379 redis:7-alpine
 npm run start:dev     # watch mode
 npm run build && npm run start:prod
 npm test              # Jest unit (RuleEvaluators demand 100%: happy, fail, edge-at-threshold, null-data)
-npm run test:e2e      # Supertest API
+npm run test:e2e      # Supertest API (needs Postgres + Redis running)
 npm run lint          # ESLint + Prettier
 npx prisma studio     # DB browser
 npx prisma migrate dev --name <change>
-npm run prisma:seed   # Frameworks (AAOIFI, ESG, Standard) + demo data
+npm run prisma:seed   # Frameworks (Standard, ESG, AAOIFI, BDS); idempotent, syncs rule changes
 
 # Frontend (from frontend/)
 npm run dev
 npm run build && npm start
 npm run lint
-npm run e2e           # Playwright
+npm run e2e           # Playwright against localhost:3000 (E2E_BASE_URL=<url> for a deployed site)
 npm run e2e:ui        # Playwright UI
 ```
 
@@ -504,9 +530,9 @@ npm run e2e:ui        # Playwright UI
 
 | Piece | Where | Config |
 |---|---|---|
-| Backend | **Render** Web Service, root `backend` | Build: `npm install && npx prisma generate` · Start: `npx prisma migrate deploy && node dist/main` · Env: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `FRONTEND_URL`, optional FMP/Sentry/Resend |
-| Database | Render Postgres | Append `?sslmode=require` |
-| Cache | Render Redis | `REDIS_URL` |
+| Backend | **Render** free web service (Singapore) from the Blueprint [`backend/render.yaml`](./backend/render.yaml) | Build installs, compiles, runs `prisma migrate deploy` and the seed · Start: `node dist/main` · Secrets generated by Render |
+| Database | **Neon** Free (AWS Singapore) | Pooled `DATABASE_URL` for the app, direct `DATABASE_URL_UNPOOLED` for migrations |
+| Cache | Render Key Value (free, private network) | `REDIS_URL` wired by the Blueprint |
 | Frontend | **Vercel**, root `frontend` | Env: `NEXT_PUBLIC_API_URL=https://<render-url>/api/v1`, `NEXT_PUBLIC_SITE_URL`, optional Sentry DSN · Ensure backend `FRONTEND_URL` matches Vercel URL for CORS |
 
 **Post-deploy checklist:** `GET /api/v1/health` → `GET /docs` → register/login → search → compliance evaluate → buy/sell → Sentry event arrives.
@@ -549,7 +575,7 @@ npm run e2e:ui        # Playwright UI
 
 ### Interview talking points
 
-- **System design:** *"Same endpoint evaluates Islamic law, ESG, or custom rules with zero branching — plugin architecture + JSONB configs + standard output contract. New framework = data row + 3 classes."*
+- **System design:** *"Same endpoint evaluates Islamic law, ESG, or custom rules with zero branching — plugin architecture + JSONB configs + standard output contract. New framework = a data row, and users can build one in the UI."*
 - **Backend:** *"Pessimistic `SELECT FOR UPDATE` for ledgers — a corrupted balance costs more than a lock wait. And I fetch market price before opening the transaction to never hold locks during network I/O."*
 - **Frontend:** *"Asset page streams Chart + ComplianceCard via independent Suspense boundaries. Lightweight Charts lives in `React.memo` + `useRef` + `useEffect` with strict cleanup — no canvas leaks."*
 - **Product:** *"Anti-personas (no day traders) justified 15-min delayed data over real-time licensing — thousands saved, target users unaffected."*
@@ -560,8 +586,8 @@ npm run e2e:ui        # Playwright UI
 1. `backend/src/modules/compliance/` — `IRuleEvaluator`, factory, explanation templates, null-handling tests.
 2. `backend/src/modules/trading/` — transaction boundaries, `FOR UPDATE`, decimal math, market-hours queue.
 3. `backend/src/modules/market-data/providers/` — Zod ACL, multi-provider fallback, Redis coalescing.
-4. `prisma/schema.prisma` — BIGINT/DECIMAL discipline, JSONB configs, index strategy.
-5. `frontend/src/app/asset/[ticker]/` + `components/compliance/` — dumb UI over smart contract, Suspense split.
+4. `backend/prisma/schema.prisma` — BIGINT/DECIMAL discipline, JSONB configs, index strategy.
+5. `frontend/src/app/(app)/assets/[ticker]/` + `components/compliance/` + `components/frameworks/framework-builder.tsx` — dumb UI over a smart contract.
 6. `docs/` — 32 docs with explicit Tradeoffs/Risks in each; start at `22-recruiter-highlights.md`.
 
 ---
@@ -601,17 +627,17 @@ Plus [`DEPLOYMENT.md`](./DEPLOYMENT.md), [`AUDIT.md`](./AUDIT.md) (internal), `b
 
 ## 20. Roadmap
 
-**Shipped:** auth + JWT revocation + password reset, 3 frameworks with overrides, paper trading (market/limit, fractional, FX-safe), multi-provider market data, watchlists, dashboard, Cmd+K, Sentry + Pino + health checks, Render/Vercel deploys, SEO/OG.
+**Shipped:** auth + JWT revocation + password reset, 4 frameworks with threshold overrides, **custom framework builder** (build, preview, save, screen), fail-closed `INSUFFICIENT_DATA` verdicts, paper trading (market/limit, fractional, FX-safe, market-hours gating), multi-provider market data with a no-keys production mode, watchlists, dashboard, Cmd+K, Pino + health checks (Sentry when a DSN is set), free-tier deploys (Render + Neon + Vercel) with a cold-start banner, SEO/OG, CI (lint, unit, API e2e) + Playwright e2e.
 
-**Next (from audit):** Google OAuth backend strategy, dividend/corporate-action cron (`DIVIDEND` txn type reserved), market-hours gating for pending limit fills + holiday calendar, schema cascade deletes, landing polish + functional alerts, watchlist polling + cache-key + `KEYS→SCAN` fixes, Swagger/`X-Request-ID`/env-validation hardening, OpenAPI codegen to kill FE type duplication.
+**Next:** Google OAuth backend strategy, dividend/corporate-action cron (`DIVIDEND` txn type reserved), exchange holiday calendar, a compliance column in the watchlist (needs a batch compliance endpoint), section-level error boundaries, functional price alerts, OpenAPI codegen to kill FE type duplication, Playwright in CI.
 
-**Later:** refresh/silent renewal polish, email verification, price alerts, volume series on charts, custom-framework builder, purification calculator, B2B API, mobile.
+**Later:** refresh/silent renewal polish, email verification, volume series on charts, sharing custom frameworks, purification calculator, B2B API, mobile.
 
 ---
 
 ## 21. Contributing
 
-Private project — not accepting external PRs at this time. For internal contributors: branch from `main`, keep modules within their bounded context, add Jest coverage for every evaluator path (pass/fail/edge/null), run lint + tests, and update the relevant `docs/` page including its Tradeoffs table.
+Portfolio project — not accepting external PRs at this time. For contributors: branch from `master`, keep modules within their bounded context, add Jest coverage for every evaluator path (pass/fail/edge/null), run lint + tests, and update the relevant `docs/` page including its Tradeoffs table.
 
 ---
 
@@ -619,7 +645,7 @@ Private project — not accepting external PRs at this time. For internal contri
 
 **Educational use only — not financial, investment, or religious advice.** Compliance evaluations are computed from third-party data that may be delayed, incomplete, or restated. Always verify with primary filings and consult a qualified advisor/scholar before making real investment decisions.
 
-**License:** Private — All rights reserved.
+**License:** All rights reserved. The source is public so it can be read and reviewed; no open-source licence is granted.
 
 ---
 
