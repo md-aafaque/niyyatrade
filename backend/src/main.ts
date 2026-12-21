@@ -24,6 +24,11 @@ const PLACEHOLDER_SECRETS = [
   'changeme',
 ];
 
+// A blank value (`SENTRY_DSN=""` as in .env.example, or an empty dashboard
+// field) means "not set", not "invalid URL".
+const optionalVar = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+
 const envSchema = z.object({
   NODE_ENV: z
     .enum(['development', 'test', 'production'])
@@ -37,18 +42,16 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   REDIS_URL: z.string().min(1, 'REDIS_URL is required'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  FRONTEND_URL: z
-    .string()
-    .url('FRONTEND_URL must be a valid absolute URL')
-    .optional(),
-  FRONTEND_PREVIEW_URL: z
-    .string()
-    .url('FRONTEND_PREVIEW_URL must be a valid absolute URL')
-    .optional(),
-  JWT_EXPIRES_IN: z.string().optional(),
-  SENTRY_DSN: z.string().url('SENTRY_DSN must be a valid URL').optional(),
-  FMP_API_KEY: z.string().optional(),
-  UPSTOX_ACCESS_TOKEN: z.string().optional(),
+  FRONTEND_URL: optionalVar(
+    z.string().url('FRONTEND_URL must be a valid absolute URL'),
+  ),
+  FRONTEND_PREVIEW_URL: optionalVar(
+    z.string().url('FRONTEND_PREVIEW_URL must be a valid absolute URL'),
+  ),
+  JWT_EXPIRES_IN: optionalVar(z.string()),
+  SENTRY_DSN: optionalVar(z.string().url('SENTRY_DSN must be a valid URL')),
+  FMP_API_KEY: optionalVar(z.string()),
+  UPSTOX_ACCESS_TOKEN: optionalVar(z.string()),
 });
 
 export type Env = z.infer<typeof envSchema>;
