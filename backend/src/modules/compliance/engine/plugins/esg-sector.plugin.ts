@@ -22,7 +22,7 @@ export class EsgSectorPlugin implements IRuleEvaluator {
         passed: true,
         actualValue: 'N/A',
         thresholdValue: `Excluded sectors: ${banned.join(', ')}`,
-        explanation: 'Sector data unavailable — marked compliant pending data.',
+        explanation: "Sector data is unavailable, so this check couldn't run.",
         dataAvailable: false,
       };
     }

@@ -27,7 +27,7 @@ export class InterestRulePlugin implements IRuleEvaluator {
         actualValue: 'N/A',
         thresholdValue: `< ${threshold.toFixed(0)}% of revenue`,
         explanation:
-          'Interest income data unavailable — marked compliant pending data.',
+          "Interest income or revenue data is unavailable, so this check couldn't run.",
         dataAvailable: false,
       };
     }

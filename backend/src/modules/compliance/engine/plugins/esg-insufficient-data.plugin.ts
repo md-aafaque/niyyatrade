@@ -20,7 +20,7 @@ export class EsgInsufficientDataPlugin implements IRuleEvaluator {
       actualValue: 'Data pending',
       thresholdValue: rule.description ?? 'Awaiting data integration',
       explanation:
-        'We are working on integrating specialized ESG data sources to evaluate this criterion. Currently marked as compliant due to insufficient data.',
+        'Not evaluated yet: there is insufficient data from our current sources. Shown for transparency; it does not affect the verdict.',
       dataAvailable: false,
     };
   }
