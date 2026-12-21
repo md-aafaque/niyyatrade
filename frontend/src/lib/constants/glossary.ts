@@ -1,6 +1,8 @@
 export const FINANCIAL_GLOSSARY: Record<string, string> = {
   "market-cap":
     "Market Capitalization — the total dollar value of a company's outstanding shares. Calculated as share price × total shares outstanding.",
+  revenue:
+    "Revenue — what the company sold in its latest reported quarter, before costs. The interest screen compares interest income with revenue from the same quarter.",
   "pe-ratio":
     "Price-to-Earnings Ratio — the ratio of a company's share price to its earnings per share. A high P/E may indicate overvaluation.",
   "dividend-yield":
