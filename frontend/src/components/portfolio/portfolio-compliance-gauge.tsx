@@ -54,6 +54,7 @@ function PositionVerdictFetcher({
   const total = verdicts.length;
   const loading = verdicts.some((v) => v === "LOADING");
   const compliantCount = verdicts.filter((v) => v === "COMPLIANT").length;
+  const insufficientCount = verdicts.filter((v) => v === "INSUFFICIENT_DATA").length;
   const score = total > 0 ? Math.round((compliantCount / total) * 100) : 100;
 
   return (
@@ -61,6 +62,7 @@ function PositionVerdictFetcher({
       score={score}
       totalPositions={total}
       compliantCount={compliantCount}
+      insufficientCount={insufficientCount}
       frameworkLabel={
         frameworkSlugs.length === 1
           ? frameworkSlugs[0]

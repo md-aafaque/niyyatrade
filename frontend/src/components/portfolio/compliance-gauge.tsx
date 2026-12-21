@@ -4,6 +4,8 @@ interface ComplianceGaugeProps {
   score: number;
   totalPositions: number;
   compliantCount: number;
+  /** Positions whose verdict is INSUFFICIENT_DATA (unverified, not failing). */
+  insufficientCount?: number;
   frameworkLabel?: string;
   isLoading?: boolean;
 }
@@ -12,6 +14,7 @@ export function ComplianceGauge({
   score,
   totalPositions,
   compliantCount,
+  insufficientCount = 0,
   frameworkLabel,
   isLoading,
 }: ComplianceGaugeProps) {
@@ -84,8 +87,14 @@ export function ComplianceGauge({
             </div>
             <div className="flex items-center gap-2">
               <span className="h-2 w-2 rounded-full bg-danger" />
-              <span>{totalPositions - compliantCount} Non-Compliant</span>
+              <span>{totalPositions - compliantCount - insufficientCount} Non-Compliant</span>
             </div>
+            {insufficientCount > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-slate-400" />
+                <span>{insufficientCount} Insufficient data</span>
+              </div>
+            )}
           </div>
         </div>
       )}
