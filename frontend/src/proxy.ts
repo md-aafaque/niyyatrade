@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { SESSION_HINT_COOKIE } from "@/lib/session-hint";
 
-const AUTH_COOKIE = "nt_auth";
 const PROTECTED_PREFIXES = ["/portfolio", "/watchlist", "/history", "/settings"];
 const AUTH_PAGES = ["/login", "/register"];
 
@@ -17,13 +17,15 @@ function isAuthPage(pathname: string): boolean {
   );
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const hasSession = request.cookies.has(AUTH_COOKIE);
+  // The API's own nt_auth cookie lives on the API's domain and never reaches
+  // this proxy when the two are on different sites (Vercel + Render), so the
+  // guard reads the frontend's first-party hint (see lib/session-hint.ts).
+  const hasSession = request.cookies.has(SESSION_HINT_COOKIE);
 
   // Server-side auth guard (presence check — validity is still verified by
-  // /auth/me in the app layout). Note: sessions created before the httpOnly
-  // cookie existed (localStorage-only) will sign in again once.
+  // /auth/me in the app layout).
   if (!hasSession && isProtected(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

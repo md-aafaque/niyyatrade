@@ -135,7 +135,8 @@ model Asset {
   ticker    String   @id @db.VarChar(20)
   name      String   @db.VarChar(255)
   sector    String   @db.VarChar(100)
-  industry  String?  @db.VarChar(100)
+  // TEXT in the migrated DB (20260902000000 left the VARCHAR(100) ALTER out)
+  industry  String?
   exchange  String   @default("UNKNOWN") @db.VarChar(20)
   currency  String   @default("USD") @db.VarChar(10)
   isActive  Boolean  @default(true)
@@ -224,7 +225,7 @@ model ComplianceAudit {
 }
 
 model FxDailyRate {
-  id        String   @id @default(uuid()) @db.Uuid
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   date      DateTime @unique @db.Date
   base      String   @default("USD") @db.VarChar(3)
   rates     Json
