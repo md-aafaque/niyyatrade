@@ -66,7 +66,7 @@ export class ComplianceService {
   ): Promise<void> {
     try {
       // SCAN (not KEYS) — KEYS blocks the Redis event loop on large keyspaces.
-      const pattern = `${CACHE_PREFIX}:*:${frameworkId}:${userId}`;
+      const pattern = `${CACHE_PREFIX}:*:${frameworkId}:*:${userId}`;
       const found: string[] = [];
       let cursor = '0';
       do {
@@ -108,7 +108,9 @@ export class ComplianceService {
       this.resolveFramework(frameworkId),
     ]);
 
-    const cacheKey = `${CACHE_PREFIX}:${ticker.toUpperCase()}:${framework.id}:${userId ?? 'anon'}`;
+    // updatedAt in the key: editing a framework's rules (seed sync, or a
+    // user editing their own framework) must never serve a stale report.
+    const cacheKey = `${CACHE_PREFIX}:${ticker.toUpperCase()}:${framework.id}:${framework.updatedAt.getTime()}:${userId ?? 'anon'}`;
 
     const cached = await this.cacheGet<EvaluationReport>(cacheKey);
     if (cached) return cached;
@@ -244,6 +246,7 @@ export class ComplianceService {
         slug: string;
         name: string;
         defaultRules: unknown;
+        updatedAt: Date;
       } | null = null;
       try {
         framework = await this.prisma.framework.findUnique({
