@@ -17,7 +17,7 @@ function isAuthPage(pathname: string): boolean {
   );
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const hasSession = request.cookies.has(AUTH_COOKIE);
 
