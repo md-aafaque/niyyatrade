@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
 
 // Fixed build-time date: `new Date()` on every request breaks 304/ETag caching.
 const BUILD_DATE = new Date("2026-09-03T00:00:00Z");
@@ -18,7 +19,7 @@ const FEATURED_TICKERS = [
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://niyyatrade.com";
+  const baseUrl = SITE_URL;
 
   return [
     { url: baseUrl, lastModified: BUILD_DATE, changeFrequency: "daily", priority: 1 },
