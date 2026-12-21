@@ -5,6 +5,8 @@ on:
     branches: [master, main, dev]
   pull_request:
     branches: [master, main]
+  # Run CI by hand from the Actions tab (e.g. after a long gap without pushes).
+  workflow_dispatch:
 
 # A newer push to the same branch or PR supersedes the running check.
 concurrency:
