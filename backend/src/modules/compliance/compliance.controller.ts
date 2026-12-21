@@ -11,9 +11,14 @@ export class ComplianceController {
   constructor(private readonly complianceService: ComplianceService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List available compliance frameworks' })
-  async listFrameworks() {
-    return this.complianceService.listFrameworks();
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOperation({
+    summary: 'List built-in frameworks, plus my own when signed in',
+  })
+  async listFrameworks(@Req() req: Request) {
+    return this.complianceService.listFrameworks(
+      (req.user as { sub?: string })?.sub,
+    );
   }
 
   @Get('evaluate')

@@ -8,6 +8,9 @@ import { useComplianceFrameworkStore } from "@/lib/stores/compliance-framework-s
 import { useAuthStore } from "@/lib/stores/auth-store";
 import { activateFramework, deactivateFramework } from "@/lib/services/identity";
 import { FrameworkDetail } from "@/components/frameworks/framework-detail";
+import { FrameworkBuilder } from "@/components/frameworks/framework-builder";
+import type { Framework } from "@/lib/services/identity";
+import { useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
 import {
@@ -25,6 +28,11 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 const FRAMEWORK_ORDER = ["esg", "halal-aaoifi", "bds"];
+
+/** viewingSlug value for the "new custom framework" builder. */
+const NEW_FRAMEWORK = "__new__";
+
+const ruleCount = (f: Framework) => Object.keys(f.defaultRules.rules).length;
 
 const FRAMEWORK_META: Record<
   string,
@@ -76,6 +84,31 @@ export default function FrameworksPage() {
   const queryClient = useQueryClient();
   const [viewingSlug, setViewingSlug] = useState<string | null>(null);
   const initializedRef = useRef(false);
+  const router = useRouter();
+
+  const startCustomFramework = () => {
+    if (isGuest) {
+      toast.info("Sign in to build your own framework", {
+        action: {
+          label: "Sign in",
+          onClick: () => router.push("/login?next=/frameworks"),
+        },
+      });
+      return;
+    }
+    setViewingSlug(NEW_FRAMEWORK);
+  };
+
+  // A saved framework is switched on straight away, so it screens assets.
+  const handleSaved = (saved: Framework) => {
+    if (!selectedFrameworks.includes(saved.slug)) toggleFramework(saved.slug);
+    setViewingSlug(saved.slug);
+  };
+
+  const handleDeleted = (deleted: Framework) => {
+    if (selectedFrameworks.includes(deleted.slug)) toggleFramework(deleted.slug);
+    setViewingSlug(null);
+  };
 
   const syncHalalMutation = useMutation({
     mutationFn: async (enable: boolean) => {
@@ -240,7 +273,9 @@ export default function FrameworksPage() {
                             )}
                           </div>
                           <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
-                            {meta.description}
+                            {f.isCustom
+                              ? `Your framework · ${ruleCount(f)} rule${ruleCount(f) === 1 ? "" : "s"}`
+                              : meta.description}
                           </p>
                         </div>
 
@@ -309,10 +344,14 @@ export default function FrameworksPage() {
               {/* Create Custom */}
               <button
                 type="button"
-                onClick={() =>
-                  toast.info("Custom frameworks coming soon — build your own compliance rules.")
-                }
-                className="group flex items-center gap-3 rounded-xl border border-dashed border-border/60 bg-surface/20 p-4 text-left transition-all duration-200 hover:border-primary/30 hover:bg-primary/5 cursor-pointer w-full"
+                onClick={startCustomFramework}
+                aria-pressed={viewingSlug === NEW_FRAMEWORK}
+                className={cn(
+                  "group flex items-center gap-3 rounded-xl border border-dashed p-4 text-left transition-all duration-200 hover:border-primary/30 hover:bg-primary/5 cursor-pointer w-full",
+                  viewingSlug === NEW_FRAMEWORK
+                    ? "border-primary/40 bg-primary/5"
+                    : "border-border/60 bg-surface/20",
+                )}
               >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-border group-hover:border-primary/30 transition-colors">
                   <Plus className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors" />
@@ -323,7 +362,7 @@ export default function FrameworksPage() {
                   </p>
                   <p className="text-[10px] text-muted-foreground/60 flex items-center gap-1 mt-0.5">
                     <Sparkles className="h-2.5 w-2.5" />
-                    Coming soon
+                    Combine screening rules and thresholds
                   </p>
                 </div>
               </button>
@@ -375,7 +414,27 @@ export default function FrameworksPage() {
 
         {/* Right: Detail panel */}
         <div>
-          {viewingData ? (
+          {viewingSlug === NEW_FRAMEWORK || viewingData?.isCustom ? (
+            <div
+              className="rounded-xl border border-border bg-surface/30 p-5 transition-all duration-200"
+              style={{ borderLeftWidth: "3px", borderLeftColor: FALLBACK_META.colorValue }}
+            >
+              <div className="mb-4">
+                <h2 className="text-sm font-semibold">
+                  {viewingData?.isCustom ? viewingData.name : "New custom framework"}
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  Built from the same screening rules as the frameworks above, and private to you.
+                </p>
+              </div>
+              <FrameworkBuilder
+                key={viewingData?.id ?? NEW_FRAMEWORK}
+                framework={viewingData?.isCustom ? viewingData : undefined}
+                onSaved={handleSaved}
+                onDeleted={handleDeleted}
+              />
+            </div>
+          ) : viewingData ? (
             <div
               id={`framework-detail-${viewingData.slug}`}
               className="rounded-xl border border-border bg-surface/30 p-5 transition-all duration-200"
