@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RuleAccordion } from "./rule-accordion";
 import { cn } from "@/lib/utils";
+import { VERDICT_STYLES } from "@/lib/compliance-verdict";
+import { InsufficientDataNotice } from "./insufficient-data-notice";
 
 const FRAMEWORK_LABELS: Record<string, string> = {
   esg: "Ethical (ESG)",
@@ -28,31 +30,24 @@ export function ComplianceCard({
     frameworks?.find((f) => f.slug === frameworkSlug)?.name ??
     frameworkSlug;
 
-  const isCompliant = data?.verdict === "COMPLIANT";
+  const style = data ? VERDICT_STYLES[data.verdict] : null;
+  const insufficient = data?.verdict === "INSUFFICIENT_DATA";
 
   return (
     <div
       className={cn(
         "rounded-lg border bg-surface/50 p-4 transition-colors",
-        !data || isLoading
-          ? "border-border"
-          : isCompliant
-            ? "border-emerald/30 bg-emerald/[0.03]"
-            : "border-red-500/30 bg-red-500/[0.03]",
+        !style || isLoading ? "border-border" : style.panel,
       )}
     >
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-xs font-medium text-muted-foreground">{label}</h2>
-        {data && (
+        {data && style && (
           <Badge
-            variant={isCompliant ? "default" : "destructive"}
-            className={
-              isCompliant
-                ? "bg-emerald-subtle text-emerald-light border-emerald/20"
-                : "bg-red-500/10 text-red-400 border-red-500/20"
-            }
+            variant={data.verdict === "NON_COMPLIANT" ? "destructive" : "default"}
+            className={style.badge}
           >
-            {isCompliant ? "Compliant" : "Non-Compliant"}
+            {style.label}
           </Badge>
         )}
       </div>
@@ -76,7 +71,8 @@ export function ComplianceCard({
 
       {data && (
         <>
-          {data.dataCoverage && data.dataCoverage.withoutData > 0 && (
+          {insufficient && <InsufficientDataNotice />}
+          {!insufficient && data.dataCoverage && data.dataCoverage.withoutData > 0 && (
             <div className="mb-3 flex items-start gap-2 rounded-md border border-warning/20 bg-warning/5 px-3 py-2">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
               <p className="text-[11px] leading-relaxed text-warning">

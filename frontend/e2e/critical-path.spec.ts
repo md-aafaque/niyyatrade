@@ -6,7 +6,7 @@ const RUN_ID = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 // Generated per run: no credential lives in the repo, and accounts this suite
 // creates on a deployed site can't be signed into by anyone else.
 const PASSWORD = randomUUID();
-const VERDICT = /^(Compliant|Non-Compliant)$/;
+const VERDICT = /^(Compliant|Non-Compliant|Insufficient data)$/;
 
 async function registerNewUser(page: Page) {
   await page.goto("/register");
