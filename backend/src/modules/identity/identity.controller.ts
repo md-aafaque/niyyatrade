@@ -179,8 +179,12 @@ export class IdentityController {
     const frameworkId = dto.frameworkId ?? null;
 
     if (frameworkId) {
-      const framework = await this.prisma.framework.findUnique({
-        where: { id: frameworkId },
+      // Built-in, or one of the caller's own custom frameworks.
+      const framework = await this.prisma.framework.findFirst({
+        where: {
+          id: frameworkId,
+          OR: [{ ownerId: null }, { ownerId: userId }],
+        },
         select: { id: true },
       });
       if (!framework) {
