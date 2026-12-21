@@ -179,7 +179,7 @@ sequenceDiagram
 | `debt_to_equity` | Leverage screen | `totalDebt / marketCap` (current market cap as a proxy for the 12-month average; total assets if market cap is unusable) | < 33.33% |
 | `interest_income` | Purity of income | `interestIncome / totalRevenue` | < 5% |
 
-Examples (live data, December 2026): **MSFT** `COMPLIANT`; **MO** `NON_COMPLIANT` (Tobacco industry); **JPM** `NON_COMPLIANT` (Financials); **AAPL** `INSUFFICIENT_DATA`: industry and debt (1.9% of market cap) pass, but the provider has no interest-income figure, so the engine refuses to call it compliant.
+Examples (live data, December 2026): **MSFT** `COMPLIANT`; **MO** `NON_COMPLIANT` (Tobacco industry); **JPM** `NON_COMPLIANT` (Financials); **AAPL** `INSUFFICIENT_DATA`: industry and debt (under 2% of market cap) pass, but the provider has no interest-income figure, so the engine refuses to call it compliant.
 
 ### Why recruiters care
 
