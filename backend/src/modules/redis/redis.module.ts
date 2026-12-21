@@ -2,15 +2,26 @@ import { Global, Module, OnModuleDestroy, Inject } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
-function createRedisClient(url: string): Redis {
-  return new Redis(url, {
+/** Reconnect backoff: 200 ms, 400 ms, ... capped at 5 s, retrying forever. */
+export function redisRetryDelay(attempt: number): number {
+  return Math.min(attempt * 200, 5000);
+}
+
+export function createRedisClient(url: string): Redis {
+  const client = new Redis(url, {
+    // Fail an individual command fast while disconnected; every call site
+    // already degrades (cache miss, throttler fails open, watcher skips).
     maxRetriesPerRequest: 3,
-    retryStrategy(times: number) {
-      if (times > 3) return null;
-      return Math.min(times * 200, 2000);
-    },
+    // Never give up reconnecting. Returning null (the old behaviour after
+    // 3 attempts) ends the client for good, so one restart of a free Key
+    // Value instance stopped the cache, throttler and order-watcher lock
+    // until the next deploy.
+    retryStrategy: redisRetryDelay,
     lazyConnect: true,
   });
+  // Connection errors surface through /health; don't crash or spam logs.
+  client.on('error', () => undefined);
+  return client;
 }
 
 @Global()
@@ -28,7 +39,6 @@ function createRedisClient(url: string): Redis {
         // while Redis (also sleeping on free tier) wakes up. Commands queue
         // until ready; failures are handled per-call-site.
         void client.connect().catch(() => undefined);
-        client.on('error', () => undefined);
         return client;
       },
       inject: [ConfigService],
