@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ISSUES_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Terms of Service — NiyyaTrade",
@@ -88,7 +89,11 @@ export default function TermsOfServicePage() {
           <section>
             <h2 className="mb-2 text-base font-medium text-foreground">9. Contact</h2>
             <p>
-              For questions about these Terms, please contact us at support@niyyatrade.com.
+              For questions about these Terms,{" "}
+              <a href={ISSUES_URL} className="text-primary hover:underline">
+                open an issue on GitHub
+              </a>
+              .
             </p>
           </section>
         </div>
