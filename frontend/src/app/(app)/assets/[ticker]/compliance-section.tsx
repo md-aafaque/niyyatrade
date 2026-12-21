@@ -118,7 +118,14 @@ function FrameworkPanel({ slug, ticker }: { slug: string; ticker: string }) {
 }
 
 export function ComplianceSection({ ticker }: { ticker: string }) {
-  const selectedFrameworks = useComplianceFrameworkStore((s) => s.selectedFrameworks);
+  const storedSelection = useComplianceFrameworkStore((s) => s.selectedFrameworks);
+  const { data: frameworks } = useFrameworks();
+  // The selection is kept in localStorage; drop slugs this visitor can't see
+  // (e.g. a custom framework after signing out, or another user's on a
+  // shared browser) instead of showing an error tab.
+  const selectedFrameworks = frameworks
+    ? storedSelection.filter((slug) => frameworks.some((f) => f.slug === slug))
+    : storedSelection;
   const [activeSlug, setActiveSlug] = useState<string | null>(null);
 
   if (selectedFrameworks.length === 0) {
