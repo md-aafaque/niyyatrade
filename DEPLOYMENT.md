@@ -9,7 +9,8 @@
 
 Free-tier behaviour to expect:
 
-- **Render** spins the API down after 15 minutes without requests; the next request wakes it in about a minute. 750 free instance-hours per workspace per month are shared with every other free service in the workspace, so the API is not kept awake. ([Render free tier](https://render.com/docs/free))
+- **Render** spins the API down after 15 minutes without requests; the next request wakes it in about a minute. The frontend pings `/health/live` as soon as any page loads, waits up to 75 s per request instead of 15 s, and shows "Waking the server (free hosting), about 30 s" whenever a call takes over 3 s while the API hasn't answered in the last 10 minutes. ([Render free tier](https://render.com/docs/free))
+- **No keep-awake cron, on purpose.** The 750 free instance-hours per month are shared by every free service in the Render workspace, and 24/7 would take 744 of them; Neon's free compute (about 400 hours at 0.25 CU) would run out first anyway. A scheduled ping would also stop by itself: GitHub disables scheduled workflows in public repositories after 60 days without activity. ([GitHub docs](https://docs.github.com/actions/managing-workflow-runs/disabling-and-enabling-a-workflow))
 - **Neon** suspends compute after 5 idle minutes and gives each project 100 CU-hours a month (about 400 hours at 0.25 CU). Running out pauses the database until the next month; nothing is deleted. ([Neon plans](https://neon.com/docs/introduction/plans))
 - **Render Key Value** (free) keeps data in memory only, so a restart empties it. Nothing in it needs to survive one.
 
