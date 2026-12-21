@@ -9,6 +9,10 @@ export default defineConfig({
     path: "prisma/migrations",
   },
   datasource: {
-    url: process.env["DATABASE_URL"],
+    // The CLI (migrate deploy) needs a direct connection: Neon's pooler runs
+    // PgBouncer in transaction mode, which can leave Prisma Migrate's
+    // advisory lock held. The app itself (PrismaService) keeps using the
+    // pooled DATABASE_URL. Locally both are the same database.
+    url: process.env["DATABASE_URL_UNPOOLED"] || process.env["DATABASE_URL"],
   },
 });
