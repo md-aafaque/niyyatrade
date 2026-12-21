@@ -120,9 +120,9 @@ export function KeyStats({ ticker }: KeyStatsProps) {
           tooltipTerm="52w-low"
         />
         <StatRow
-          label="Total Revenue"
+          label="Revenue (last quarter)"
           value={formatDollarsCompact(data.totalRevenue, currency)}
-          tooltipTerm="market-cap"
+          tooltipTerm="revenue"
         />
         <StatRow
           label="Sector"

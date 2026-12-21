@@ -17,9 +17,10 @@ import { generateExplanations } from './engine/template-engine';
 import { computeVerdict } from './engine/verdict';
 
 const CACHE_TTL_EVALUATION = 86400;
-// v2: reports can now be INSUFFICIENT_DATA; never serve ones cached under the
-// old pass-when-data-is-missing rules.
-const CACHE_PREFIX = 'compliance:eval:v2';
+// Bump when verdict inputs change meaning, so cached reports don't outlive it.
+// v2: reports can be INSUFFICIENT_DATA (no more pass-when-data-is-missing).
+// v3: Yahoo works without a crumb; interest is compared with same-quarter revenue.
+const CACHE_PREFIX = 'compliance:eval:v3';
 
 export const PREVIEW_FRAMEWORK_ID = 'preview';
 
