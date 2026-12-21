@@ -8,7 +8,9 @@ export class RequestLoggerMiddleware implements NestMiddleware {
 
   use(req: Request, res: Response, next: NextFunction) {
     const start = Date.now();
-    const { method, url } = req;
+    // originalUrl: Express rewrites req.url relative to the middleware mount
+    // path, so req.url logged "/" for every request.
+    const { method, originalUrl: url } = req;
     const requestId = req.headers['x-request-id'] as string;
 
     res.on('finish', () => {

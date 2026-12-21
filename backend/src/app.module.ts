@@ -85,6 +85,10 @@ import { RequestLoggerMiddleware } from './middleware/request-logger.middleware'
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(RequestIdMiddleware, RequestLoggerMiddleware).forRoutes('*');
+    // Express 5 (path-to-regexp v8) needs a named wildcard; '*' only warns
+    // and gets auto-converted at boot.
+    consumer
+      .apply(RequestIdMiddleware, RequestLoggerMiddleware)
+      .forRoutes('{*splat}');
   }
 }

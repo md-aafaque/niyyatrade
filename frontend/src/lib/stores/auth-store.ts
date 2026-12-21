@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { queryClientRef } from "@/lib/query-client-ref";
+import { setSessionHint } from "@/lib/session-hint";
 
 export interface User {
   id: string;
@@ -50,6 +51,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setAuth: (user, token) => {
     setStorage("auth_token", token);
     setStorage("auth_user", JSON.stringify(user));
+    setSessionHint(true);
     set({ user, token, isAuthenticated: true });
   },
 
@@ -61,6 +63,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   logout: () => {
     removeStorage("auth_token");
     removeStorage("auth_user");
+    setSessionHint(false);
     // Drop all cached queries so a different user on this tab can never
     // see the previous user's data.
     queryClientRef.current?.clear();
@@ -80,12 +83,17 @@ export const useAuthStore = create<AuthState>((set) => ({
           // (which would leave the app stuck on an infinite skeleton).
           removeStorage("auth_token");
           removeStorage("auth_user");
+          setSessionHint(false);
           set({ _hydrated: true });
           return;
         }
       }
+      // Re-issue the hint for sessions that predate it.
+      setSessionHint(true);
       set({ token, user, isAuthenticated: true, _hydrated: true });
     } else {
+      // A leftover hint without a token would bounce /login <-> /portfolio.
+      setSessionHint(false);
       set({ _hydrated: true });
     }
   },

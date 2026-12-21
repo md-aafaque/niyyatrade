@@ -109,6 +109,12 @@ export function OrderTicket({ ticker }: { ticker: string }) {
       toast.error("Invalid limit price", { description: "Limit price must be greater than 0" });
       return;
     }
+    // Guests have no portfolio (buying power 0): prompt sign-in before the
+    // buying-power check, or they'd see "Insufficient buying power" instead.
+    if (!isAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
     if (side === "BUY" && priceForMaxBaseCents > 0) {
       const estimatedCostBase = Math.round(qty * priceForMaxBaseCents);
       if (estimatedCostBase > Number(buyingPowerCents)) {
@@ -117,10 +123,6 @@ export function OrderTicket({ ticker }: { ticker: string }) {
         });
         return;
       }
-    }
-    if (!isAuthenticated) {
-      setShowAuthModal(true);
-      return;
     }
     // Compliance gate: if BUY and non-compliant under active framework, require explicit confirmation
     // Even if verdict pending coverage but one rule failed -> already NON_COMPLIANT
