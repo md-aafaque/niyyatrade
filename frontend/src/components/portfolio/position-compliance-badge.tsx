@@ -7,6 +7,8 @@ import { useComplianceReport } from "@/lib/hooks/use-compliance-report";
 import { evaluateCompliance } from "@/lib/services/compliance";
 import { complianceKeys } from "@/lib/query-keys";
 import { useAuthStore } from "@/lib/stores/auth-store";
+import { combineVerdicts, VERDICT_STYLES } from "@/lib/compliance-verdict";
+import type { Verdict } from "@/lib/services/compliance";
 
 function SingleFrameworkBadge({ ticker, frameworkSlug }: { ticker: string; frameworkSlug: string }) {
   const { data, isLoading } = useComplianceReport(ticker, frameworkSlug);
@@ -14,17 +16,13 @@ function SingleFrameworkBadge({ ticker, frameworkSlug }: { ticker: string; frame
   if (isLoading) return <Skeleton className="h-4 w-14 rounded-full" />;
   if (!data) return null;
 
-  const isCompliant = data.verdict === "COMPLIANT";
+  const style = VERDICT_STYLES[data.verdict];
   return (
     <Badge
-      variant={isCompliant ? "default" : "destructive"}
-      className={`text-[10px] ${
-        isCompliant
-          ? "bg-emerald-subtle text-emerald-light border-emerald/20"
-          : "bg-red-500/10 text-red-400 border-red-500/20"
-      }`}
+      variant={data.verdict === "NON_COMPLIANT" ? "destructive" : "default"}
+      className={`text-[10px] ${style.badge}`}
     >
-      {isCompliant ? "Compliant" : "Non-Compliant"}
+      {style.label}
     </Badge>
   );
 }
@@ -67,10 +65,11 @@ export function usePositionVerdict(ticker: string, frameworkSlugs: string[]) {
   });
 
   const isLoading = reports.some((r) => r.isLoading);
-  const verdicts = reports.map((r) => r.data?.verdict).filter(Boolean);
+  const verdicts = reports
+    .map((r) => r.data?.verdict)
+    .filter((v): v is Verdict => Boolean(v));
 
   if (isLoading && verdicts.length === 0) return "LOADING" as const;
   if (verdicts.length === 0) return "UNKNOWN" as const;
-  if (verdicts.every((v) => v === "COMPLIANT")) return "COMPLIANT" as const;
-  return "NON_COMPLIANT" as const;
+  return combineVerdicts(verdicts);
 }

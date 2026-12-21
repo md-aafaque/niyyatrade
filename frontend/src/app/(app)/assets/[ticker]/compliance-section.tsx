@@ -9,6 +9,8 @@ import { useFrameworks } from "@/lib/hooks/use-frameworks";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RuleAccordion } from "@/components/compliance/rule-accordion";
+import { InsufficientDataNotice } from "@/components/compliance/insufficient-data-notice";
+import { VERDICT_STYLES } from "@/lib/compliance-verdict";
 import { cn } from "@/lib/utils";
 
 const FRAMEWORK_LABELS: Record<string, string> = {
@@ -35,7 +37,7 @@ function FrameworkTab({
     frameworks?.find((f) => f.slug === slug)?.name ??
     slug;
 
-  const isCompliant = data?.verdict === "COMPLIANT";
+  const style = data ? VERDICT_STYLES[data.verdict] : null;
 
   return (
     <button
@@ -51,17 +53,12 @@ function FrameworkTab({
       {isLoading && (
         <Skeleton className="h-4 w-12 rounded-full" />
       )}
-      {data && (
+      {data && style && (
         <Badge
-          variant={isCompliant ? "default" : "destructive"}
-          className={cn(
-            "text-[10px] px-1.5 py-0",
-            isCompliant
-              ? "bg-emerald-subtle text-emerald-light border-emerald/20"
-              : "bg-red-500/10 text-red-400 border-red-500/20",
-          )}
+          variant={data.verdict === "NON_COMPLIANT" ? "destructive" : "default"}
+          className={cn("text-[10px] px-1.5 py-0", style.badge)}
         >
-          {isCompliant ? "Compliant" : "Non-Compliant"}
+          {style.label}
         </Badge>
       )}
     </button>
@@ -100,9 +97,12 @@ function FrameworkPanel({ slug, ticker }: { slug: string; ticker: string }) {
 
   if (!data) return null;
 
+  const insufficient = data.verdict === "INSUFFICIENT_DATA";
+
   return (
     <div className="p-4">
-      {data.dataCoverage && data.dataCoverage.withoutData > 0 && (
+      {insufficient && <InsufficientDataNotice />}
+      {!insufficient && data.dataCoverage && data.dataCoverage.withoutData > 0 && (
         <div className="mb-3 flex items-start gap-2 rounded-md border border-warning/20 bg-warning/5 px-3 py-2">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
           <p className="text-[11px] leading-relaxed text-warning">
