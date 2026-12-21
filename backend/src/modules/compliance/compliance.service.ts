@@ -17,10 +17,14 @@ import { generateExplanations } from './engine/template-engine';
 import { computeVerdict } from './engine/verdict';
 
 const CACHE_TTL_EVALUATION = 86400;
+// Reports short of data are rechecked sooner: the gap may be a transient
+// upstream miss, and fundamentals stay cached, so a recheck is cheap.
+const CACHE_TTL_INSUFFICIENT = 600;
 // Bump when verdict inputs change meaning, so cached reports don't outlive it.
 // v2: reports can be INSUFFICIENT_DATA (no more pass-when-data-is-missing).
 // v3: Yahoo works without a crumb; interest is compared with same-quarter revenue.
-const CACHE_PREFIX = 'compliance:eval:v3';
+// v4: INSUFFICIENT_DATA reports are no longer cached for a day.
+const CACHE_PREFIX = 'compliance:eval:v4';
 
 export const PREVIEW_FRAMEWORK_ID = 'preview';
 
@@ -147,7 +151,13 @@ export class ComplianceService {
       adjustments,
     );
 
-    await this.cacheSet(cacheKey, CACHE_TTL_EVALUATION, report);
+    await this.cacheSet(
+      cacheKey,
+      report.verdict === 'INSUFFICIENT_DATA'
+        ? CACHE_TTL_INSUFFICIENT
+        : CACHE_TTL_EVALUATION,
+      report,
+    );
 
     if (userId) {
       try {

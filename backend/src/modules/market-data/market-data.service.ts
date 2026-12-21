@@ -18,6 +18,9 @@ import type {
 const CACHE_TTLS = {
   QUOTE: 3,
   FUNDAMENTALS: 86400,
+  // Without a sector the screens can't run. Retry soon: the gap is often a
+  // transient upstream miss, and a day is too long to pin it.
+  FUNDAMENTALS_INCOMPLETE: 600,
   CANDLES: 5,
   SEARCH: 3600,
   FX: 3600,
@@ -37,7 +40,8 @@ export class MarketDataService {
   // Bump the version when provider output changes meaning, so stale entries
   // (fundamentals live 24 h) are not served after a deploy.
   private cacheKey(type: string, ...parts: string[]): string {
-    return `md:v2:${type}:${parts.join(':')}`;
+    // v3: incomplete fundamentals are no longer cached for a day.
+    return `md:v3:${type}:${parts.join(':')}`;
   }
 
   private async cacheGet<T>(key: string): Promise<T | null> {
@@ -106,7 +110,13 @@ export class MarketDataService {
 
     try {
       const fundamentals = await this.provider.getFundamentals(ticker);
-      await this.cacheSet(key, CACHE_TTLS.FUNDAMENTALS, fundamentals);
+      await this.cacheSet(
+        key,
+        fundamentals.sector
+          ? CACHE_TTLS.FUNDAMENTALS
+          : CACHE_TTLS.FUNDAMENTALS_INCOMPLETE,
+        fundamentals,
+      );
       return fundamentals;
     } catch (err) {
       if (err instanceof HttpException) throw err;
