@@ -24,18 +24,25 @@ export class SectorRulePlugin implements IRuleEvaluator {
         passed: true,
         actualValue: 'N/A',
         thresholdValue: `Not in: ${banned.join(', ')}`,
-        explanation: 'Sector data unavailable — marked compliant pending data.',
+        explanation: "Sector data is unavailable, so this check couldn't run.",
         dataAvailable: false,
       };
     }
 
-    const passed = !banned.includes(fundamentals.sector);
+    // Providers file many excluded businesses under an industry inside a
+    // broad sector (Tobacco and Beverages - Brewers sit in Consumer
+    // Defensive), so a banned entry matches either the sector or the industry.
+    const bannedIndustry =
+      fundamentals.industry != null && banned.includes(fundamentals.industry)
+        ? fundamentals.industry
+        : null;
+    const passed = !banned.includes(fundamentals.sector) && !bannedIndustry;
 
     return {
       ruleId: rule.ruleId,
       name: rule.name ?? 'Sector Screening',
       passed,
-      actualValue: fundamentals.sector,
+      actualValue: bannedIndustry ?? fundamentals.sector,
       thresholdValue: `Not in: ${banned.join(', ')}`,
       explanation: '',
       dataAvailable: true,

@@ -14,8 +14,12 @@ import type {
   DataCoverage,
 } from './engine/interfaces/evaluation-report.interface';
 import { generateExplanations } from './engine/template-engine';
+import { computeVerdict } from './engine/verdict';
 
 const CACHE_TTL_EVALUATION = 86400;
+// v2: reports can now be INSUFFICIENT_DATA; never serve ones cached under the
+// old pass-when-data-is-missing rules.
+const CACHE_PREFIX = 'compliance:eval:v2';
 
 @Injectable()
 export class ComplianceService {
@@ -62,7 +66,7 @@ export class ComplianceService {
   ): Promise<void> {
     try {
       // SCAN (not KEYS) — KEYS blocks the Redis event loop on large keyspaces.
-      const pattern = `compliance:eval:*:${frameworkId}:${userId}`;
+      const pattern = `${CACHE_PREFIX}:*:${frameworkId}:*:${userId}`;
       const found: string[] = [];
       let cursor = '0';
       do {
@@ -104,7 +108,9 @@ export class ComplianceService {
       this.resolveFramework(frameworkId),
     ]);
 
-    const cacheKey = `compliance:eval:${ticker.toUpperCase()}:${framework.id}:${userId ?? 'anon'}`;
+    // updatedAt in the key: editing a framework's rules (seed sync, or a
+    // user editing their own framework) must never serve a stale report.
+    const cacheKey = `${CACHE_PREFIX}:${ticker.toUpperCase()}:${framework.id}:${framework.updatedAt.getTime()}:${userId ?? 'anon'}`;
 
     const cached = await this.cacheGet<EvaluationReport>(cacheKey);
     if (cached) return cached;
@@ -133,6 +139,9 @@ export class ComplianceService {
     }
 
     const ruleResults: RuleResult[] = [];
+    // The specs each rule was actually evaluated with (overrides merged in);
+    // explanations and the verdict must describe these, not the defaults.
+    const appliedSpecs: Record<string, RuleSpec> = {};
     for (const [ruleId, spec] of ruleEntries) {
       let mergedSpec =
         overrides && overrides[ruleId] != null
@@ -158,6 +167,7 @@ export class ComplianceService {
         continue;
       }
 
+      appliedSpecs[ruleId] = mergedSpec;
       const result = plugin.evaluate(fundamentals, mergedSpec);
       ruleResults.push(result);
     }
@@ -165,12 +175,10 @@ export class ComplianceService {
     const enrichedResults = generateExplanations(
       ruleResults,
       fundamentals,
-      rulesSpecs.rules,
+      appliedSpecs,
     );
 
-    const verdict: Verdict = enrichedResults.every((r) => r.passed)
-      ? 'COMPLIANT'
-      : 'NON_COMPLIANT';
+    const verdict: Verdict = computeVerdict(enrichedResults, appliedSpecs);
 
     const totalRules = enrichedResults.length;
     const withData = enrichedResults.filter((r) => r.dataAvailable).length;
@@ -238,6 +246,7 @@ export class ComplianceService {
         slug: string;
         name: string;
         defaultRules: unknown;
+        updatedAt: Date;
       } | null = null;
       try {
         framework = await this.prisma.framework.findUnique({

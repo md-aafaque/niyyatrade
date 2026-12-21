@@ -15,6 +15,31 @@ import type { FinancialFundamentals } from '../../../market-data/acl/market-data
  * When market-cap data is unavailable we conservatively fall back to
  * debt/total-assets and disclose that in the result explanation.
  */
+export interface DebtBase {
+  value: number;
+  label: 'market capitalization' | 'total assets';
+}
+
+/**
+ * What total debt is divided by: market cap when it is usable, else total
+ * assets. Shared with the explanation template so the sentence a user reads
+ * always describes the ratio that was actually checked.
+ */
+export function debtBase(f: FinancialFundamentals): DebtBase | null {
+  if (f.totalDebt == null) return null;
+  if (f.marketCap != null && f.marketCap > 0 && f.marketCap > f.totalDebt) {
+    return { value: f.marketCap, label: 'market capitalization' };
+  }
+  if (
+    f.totalAssets != null &&
+    f.totalAssets > 0 &&
+    f.totalAssets > f.totalDebt
+  ) {
+    return { value: f.totalAssets, label: 'total assets' };
+  }
+  return null;
+}
+
 @Injectable()
 export class DebtRulePlugin implements IRuleEvaluator {
   canEvaluate(rule: RuleSpec): boolean {
@@ -24,47 +49,25 @@ export class DebtRulePlugin implements IRuleEvaluator {
   evaluate(fundamentals: FinancialFundamentals, rule: RuleSpec): RuleResult {
     const threshold = rule.threshold ?? 33.33;
     const name = rule.name ?? 'Debt-to-Market-Cap';
+    const base = debtBase(fundamentals);
 
-    if (fundamentals.totalDebt == null) {
+    if (fundamentals.totalDebt == null || !base) {
       return this.notAvailable(name, threshold);
     }
 
-    if (
-      fundamentals.marketCap != null &&
-      fundamentals.marketCap > 0 &&
-      fundamentals.marketCap > fundamentals.totalDebt
-    ) {
-      const ratio = (fundamentals.totalDebt / fundamentals.marketCap) * 100;
-      return {
-        ruleId: rule.ruleId,
-        name,
-        passed: ratio < threshold,
-        actualValue: `${ratio.toFixed(1)}%`,
-        thresholdValue: `< ${threshold.toFixed(0)}%`,
-        explanation: '',
-        dataAvailable: true,
-      };
-    }
-
-    if (
-      fundamentals.totalAssets != null &&
-      fundamentals.totalAssets > 0 &&
-      fundamentals.totalAssets > fundamentals.totalDebt
-    ) {
-      const ratio = (fundamentals.totalDebt / fundamentals.totalAssets) * 100;
-      return {
-        ruleId: rule.ruleId,
-        name,
-        passed: ratio < threshold,
-        actualValue: `${ratio.toFixed(1)}%`,
-        thresholdValue: `< ${threshold.toFixed(0)}%`,
-        explanation:
-          'Evaluated against total assets — market-cap data unavailable.',
-        dataAvailable: true,
-      };
-    }
-
-    return this.notAvailable(name, threshold);
+    const ratio = (fundamentals.totalDebt / base.value) * 100;
+    return {
+      ruleId: rule.ruleId,
+      name,
+      passed: ratio < threshold,
+      actualValue: `${ratio.toFixed(1)}%`,
+      thresholdValue: `< ${threshold.toFixed(0)}%`,
+      explanation:
+        base.label === 'total assets'
+          ? 'Evaluated against total assets — market-cap data unavailable.'
+          : '',
+      dataAvailable: true,
+    };
   }
 
   private notAvailable(name: string, threshold: number): RuleResult {
@@ -75,7 +78,7 @@ export class DebtRulePlugin implements IRuleEvaluator {
       actualValue: 'N/A',
       thresholdValue: `< ${threshold.toFixed(0)}%`,
       explanation:
-        'Debt or market data unavailable — marked compliant pending data.',
+        "Total debt, market cap or total assets data is unavailable, so this check couldn't run.",
       dataAvailable: false,
     };
   }

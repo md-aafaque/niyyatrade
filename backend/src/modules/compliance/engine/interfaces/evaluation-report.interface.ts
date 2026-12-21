@@ -1,6 +1,6 @@
 import type { RuleResult } from './rule-result.interface';
 
-export type Verdict = 'COMPLIANT' | 'NON_COMPLIANT';
+export type Verdict = 'COMPLIANT' | 'NON_COMPLIANT' | 'INSUFFICIENT_DATA';
 
 export interface DataCoverage {
   total: number;

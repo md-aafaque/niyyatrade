@@ -17,10 +17,13 @@ export interface DataCoverage {
   percentage: number;
 }
 
+/** INSUFFICIENT_DATA: a check could not run for lack of data (fails closed). */
+export type Verdict = "COMPLIANT" | "NON_COMPLIANT" | "INSUFFICIENT_DATA";
+
 export interface EvaluationReport {
   assetId: string;
   frameworkId: string;
-  verdict: "COMPLIANT" | "NON_COMPLIANT";
+  verdict: Verdict;
   rules: RuleResult[];
   dataCoverage: DataCoverage;
 }
