@@ -173,7 +173,13 @@ export class FmpMarketDataProvider implements IMarketDataProvider {
       volume: (p.averageVolume as number) ?? null,
       week52High,
       week52Low,
-      currency: 'USD',
+      currency: (p.currency as string) || 'USD',
+      // ADRs trade in USD but can report in TWD, JPY…; MarketDataService
+      // converts the statement figures.
+      reportingCurrency:
+        (b.reportedCurrency as string) ||
+        (i.reportedCurrency as string) ||
+        null,
     });
 
     if (result.success) return result.data;

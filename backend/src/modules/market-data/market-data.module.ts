@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
+import { FxModule } from '../fx/fx.module';
 import { MarketDataController } from './market-data.controller';
 import { MarketDataService } from './market-data.service';
 import { MockMarketDataProvider } from './providers/mock-market-data.provider';
@@ -9,6 +10,7 @@ import { createMarketDataProvider } from './providers/create-market-data-provide
 import type { IMarketDataProvider } from './providers/market-data-provider.interface';
 
 @Module({
+  imports: [FxModule],
   controllers: [MarketDataController],
   providers: [
     MarketDataService,
