@@ -3,7 +3,10 @@ import type Redis from 'ioredis';
 import { MarketDataService } from './market-data.service';
 import type { FxService } from '../fx/fx.service';
 import type { IMarketDataProvider } from './providers/market-data-provider.interface';
-import type { FinancialFundamentals } from './acl/market-data.schemas';
+import type {
+  FinancialFundamentals,
+  MarketDepth,
+} from './acl/market-data.schemas';
 
 const diageo = (
   overrides: Partial<FinancialFundamentals> = {},
@@ -151,5 +154,45 @@ describe('MarketDataService statement currency', () => {
       600,
       expect.any(String),
     );
+  });
+});
+
+describe('MarketDataService depth', () => {
+  it('models an indicative book when the provider sends only zero-priced levels', async () => {
+    const empty = { price: 0, quantity: 0, orders: 0 };
+    const zeroBook: MarketDepth = {
+      ticker: 'AAPL',
+      buy: [empty, empty, empty, empty, empty],
+      sell: [empty, empty, empty, empty, empty],
+      totalBuyQuantity: 0,
+      totalSellQuantity: 0,
+      timestamp: new Date().toISOString(),
+      isSynthetic: false,
+    };
+    const provider = {
+      getDepth: jest.fn().mockResolvedValue(zeroBook),
+      getQuote: jest.fn().mockResolvedValue({
+        ticker: 'AAPL',
+        priceCents: 34201,
+        changePercent: 0,
+        timestamp: new Date().toISOString(),
+        currency: 'USD',
+        marketStatus: 'POST_MARKET',
+      }),
+    };
+    const redis = {
+      get: jest.fn().mockResolvedValue(null),
+      setex: jest.fn().mockResolvedValue('OK'),
+    };
+    const service = new MarketDataService(
+      provider as unknown as IMarketDataProvider,
+      redis as unknown as Redis,
+      {} as FxService,
+    );
+
+    const depth = await service.getDepth('AAPL');
+
+    expect(depth?.isSynthetic).toBe(true);
+    expect(depth?.buy[0].price).toBeCloseTo(342.01 - 342.01 * 0.001, 2);
   });
 });

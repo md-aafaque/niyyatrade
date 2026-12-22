@@ -110,30 +110,43 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
   }
 
   private cacheKey(type: string, ...parts: string[]): string {
-    return `upstox:${type}:${parts.join(':')}`;
+    // v2: instruments are exact symbol matches, keyed by exchange.
+    return `upstox:v2:${type}:${parts.join(':')}`;
   }
 
+  /**
+   * Upstox lists NSE and BSE instruments only, and its search is fuzzy: asked
+   * for a US symbol such as AAPL it returns some Indian company. So other
+   * tickers are refused before any request, and only an exact symbol match
+   * counts (the first hit can be another company). Either error moves the
+   * provider chain on, instead of serving another company's price.
+   */
   async resolveInstrumentKey(ticker: string): Promise<UpstoxInstrument> {
+    if (!this.isNSE(ticker) && !this.isBSE(ticker)) {
+      throw new Error(
+        `Upstox lists NSE and BSE instruments only, not ${ticker}`,
+      );
+    }
     const symbol = this.stripExchangeSuffix(ticker.toUpperCase());
-    const cacheKey = this.cacheKey('instrument', symbol);
+    const exchange = this.isBSE(ticker) ? 'BSE' : 'NSE';
+    const cacheKey = this.cacheKey('instrument', exchange, symbol);
 
     const cached = await this.redis.get(cacheKey);
     if (cached) return JSON.parse(cached) as UpstoxInstrument;
 
-    const exchange = this.isBSE(ticker) ? 'BSE' : 'NSE';
     const data = await this.fetch<UpstoxInstrument[]>(
       `/instruments/search?query=${symbol}&exchanges=${exchange}&segments=EQ`,
     );
 
-    if (!data || data.length === 0) {
-      throw new Error(`No Upstox instrument found for ${ticker}`);
+    const exact = (data ?? []).find(
+      (i) => i.trading_symbol.toUpperCase() === symbol,
+    );
+    if (!exact) {
+      throw new Error(`No Upstox instrument named ${symbol} on ${exchange}`);
     }
 
-    const exact = data.find((i) => i.trading_symbol.toUpperCase() === symbol);
-    const instrument = exact ?? data[0];
-
-    await this.redis.setex(cacheKey, 86400 * 30, JSON.stringify(instrument));
-    return instrument;
+    await this.redis.setex(cacheKey, 86400 * 30, JSON.stringify(exact));
+    return exact;
   }
 
   async getQuote(ticker: string): Promise<MarketQuote> {
