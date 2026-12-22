@@ -6,6 +6,19 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { MarketDataService } from '../market-data/market-data.service';
+import { ComplianceService } from '../compliance/compliance.service';
+import type { Verdict } from '../compliance/engine/interfaces/evaluation-report.interface';
+
+/** Evaluations worked out at once, so a long watchlist can't burst Yahoo. */
+const COMPLIANCE_CONCURRENCY = 4;
+
+export interface WatchlistCompliance {
+  /**
+   * Per watched ticker, the verdict under each framework asked for, keyed by
+   * the slug or id as given; null when that one couldn't be evaluated.
+   */
+  items: Array<{ ticker: string; verdicts: Record<string, Verdict | null> }>;
+}
 
 @Injectable()
 export class WatchlistService {
@@ -14,6 +27,7 @@ export class WatchlistService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly marketData: MarketDataService,
+    private readonly compliance: ComplianceService,
   ) {}
 
   private async ensureWatchlist(userId: string) {
@@ -74,6 +88,63 @@ export class WatchlistService {
       sector: item.asset.sector,
       addedAt: item.addedAt,
     }));
+  }
+
+  /**
+   * Verdicts for the whole watchlist in one request (the page used to need
+   * one per ticker), under the frameworks the user has selected, or their
+   * active framework when none is given. Reports come from the compliance
+   * cache when it is warm. A ticker that can't be evaluated gets null
+   * rather than failing the list.
+   */
+  async getCompliance(
+    userId: string,
+    frameworks: string[],
+  ): Promise<WatchlistCompliance> {
+    const watched = await this.getWatchlist(userId);
+    let ids = [...new Set(frameworks)];
+    if (ids.length === 0) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { activeFrameworkId: true },
+      });
+      if (user?.activeFrameworkId) ids = [user.activeFrameworkId];
+    }
+
+    const verdicts = new Map<string, Record<string, Verdict | null>>(
+      watched.map((w) => [w.ticker, {}]),
+    );
+    const pairs = watched.flatMap((w) =>
+      ids.map((framework) => ({ ticker: w.ticker, framework })),
+    );
+    for (let i = 0; i < pairs.length; i += COMPLIANCE_CONCURRENCY) {
+      const chunk = pairs.slice(i, i + COMPLIANCE_CONCURRENCY);
+      const settled = await Promise.allSettled(
+        chunk.map((p) =>
+          this.compliance.evaluate(p.ticker, p.framework, userId),
+        ),
+      );
+      settled.forEach((result, k) => {
+        const { ticker, framework } = chunk[k];
+        const row = verdicts.get(ticker);
+        if (!row) return;
+        if (result.status === 'fulfilled') {
+          row[framework] = result.value.verdict;
+        } else {
+          row[framework] = null;
+          this.logger.warn(
+            `Watchlist compliance for ${ticker} under ${framework} failed: ${(result.reason as Error)?.message ?? result.reason}`,
+          );
+        }
+      });
+    }
+
+    return {
+      items: watched.map((w) => ({
+        ticker: w.ticker,
+        verdicts: verdicts.get(w.ticker) ?? {},
+      })),
+    };
   }
 
   async addTicker(userId: string, ticker: string) {
