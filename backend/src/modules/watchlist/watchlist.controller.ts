@@ -5,12 +5,14 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   UseGuards,
   Request,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { WatchlistService } from './watchlist.service';
 import { AddTickerDto } from './dto/add-ticker.dto';
+import { WatchlistComplianceQueryDto } from './dto/watchlist-compliance-query.dto';
 
 @Controller('watchlist')
 @UseGuards(JwtAuthGuard)
@@ -20,6 +22,16 @@ export class WatchlistController {
   @Get()
   async getWatchlist(@Request() req: { user: { sub: string } }) {
     return this.watchlistService.getWatchlist(req.user.sub);
+  }
+
+  /** Every watched ticker's verdict under the given frameworks, in one call. */
+  @Get('compliance')
+  async getCompliance(
+    @Request() req: { user: { sub: string } },
+    @Query() query: WatchlistComplianceQueryDto,
+  ) {
+    const frameworks = query.frameworks ? query.frameworks.split(',') : [];
+    return this.watchlistService.getCompliance(req.user.sub, frameworks);
   }
 
   @Post()
