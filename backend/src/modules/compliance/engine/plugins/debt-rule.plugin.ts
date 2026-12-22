@@ -21,20 +21,18 @@ export interface DebtBase {
 }
 
 /**
- * What total debt is divided by: market cap when it is usable, else total
- * assets. Shared with the explanation template so the sentence a user reads
- * always describes the ratio that was actually checked.
+ * What total debt is divided by: market cap whenever it is known, else total
+ * assets. Debt above market cap is a ratio over 100%, a clear fail, so it
+ * must not switch the base to total assets, which could turn it into a pass.
+ * Shared with the explanation template so the sentence a user reads always
+ * describes the ratio that was actually checked.
  */
 export function debtBase(f: FinancialFundamentals): DebtBase | null {
   if (f.totalDebt == null) return null;
-  if (f.marketCap != null && f.marketCap > 0 && f.marketCap > f.totalDebt) {
+  if (f.marketCap != null && f.marketCap > 0) {
     return { value: f.marketCap, label: 'market capitalization' };
   }
-  if (
-    f.totalAssets != null &&
-    f.totalAssets > 0 &&
-    f.totalAssets > f.totalDebt
-  ) {
+  if (f.totalAssets != null && f.totalAssets > 0) {
     return { value: f.totalAssets, label: 'total assets' };
   }
   return null;

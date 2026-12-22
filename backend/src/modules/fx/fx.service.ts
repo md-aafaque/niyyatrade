@@ -86,19 +86,20 @@ export class FxService implements OnModuleInit {
       };
       if (!data.rates || typeof data.rates !== 'object')
         throw new Error('Invalid FX API response');
-      // Filter to supported currencies, ensure USD present
-      const filtered: Record<string, number> = { USD: 1 };
-      for (const cur of SUPPORTED_CURRENCIES) {
-        if (cur === 'USD') continue;
-        const v = data.rates[cur];
-        if (typeof v === 'number' && v > 0) filtered[cur] = v;
-        else filtered[cur] = FIXED_RATES_USD_BASE[cur];
+      // Keep every rate, not only the account currencies: company statements
+      // come in many more (TWD, JPY, CNY…), and market data converts them.
+      const rates: Record<string, number> = {};
+      for (const [cur, v] of Object.entries(data.rates)) {
+        if (/^[A-Z]{3}$/.test(cur) && typeof v === 'number' && v > 0) {
+          rates[cur] = v;
+        }
       }
-      // Ensure all supported present
+      rates.USD = 1;
+      // The account currencies must always be there.
       for (const cur of SUPPORTED_CURRENCIES) {
-        if (!(cur in filtered)) filtered[cur] = FIXED_RATES_USD_BASE[cur];
+        if (!(cur in rates)) rates[cur] = FIXED_RATES_USD_BASE[cur];
       }
-      return { rates: filtered, source: 'exchangerate-api' };
+      return { rates, source: 'exchangerate-api' };
     } finally {
       clearTimeout(timeout);
     }
@@ -162,8 +163,11 @@ export class FxService implements OnModuleInit {
     try {
       const { rates, source } = await this.fetchFromApi();
       await this.saveSnapshot(today, rates, source);
+      const accountRates = SUPPORTED_CURRENCIES.map(
+        (cur) => `${cur}=${rates[cur]}`,
+      ).join(' ');
       this.logger.log(
-        `FX rates refreshed for ${today} from ${source}: ${JSON.stringify(rates)}`,
+        `FX rates refreshed for ${today} from ${source}: ${Object.keys(rates).length} currencies (${accountRates})`,
       );
       return {
         date: today,
@@ -251,9 +255,22 @@ export class FxService implements OnModuleInit {
     return null;
   }
 
-  /** Today's rates from the API; a fixed fallback or an earlier day's rates are stale. */
-  private isFresh(date: string | null, source: string, today: string): boolean {
-    return date === today && source !== 'fixed-fallback';
+  /**
+   * Today's rates from the API. A fixed fallback, an earlier day's rates, or
+   * rates for the account currencies alone (stored before every rate was
+   * kept) are stale.
+   */
+  private isFresh(
+    date: string | null,
+    source: string,
+    today: string,
+    rates: Record<string, number>,
+  ): boolean {
+    return (
+      date === today &&
+      source !== 'fixed-fallback' &&
+      Object.keys(rates).length > SUPPORTED_CURRENCIES.length
+    );
   }
 
   async ensureDailyRates(): Promise<FxSnapshot> {
@@ -264,7 +281,13 @@ export class FxService implements OnModuleInit {
     // within the hour (the API was failing).
     if (
       this.memoryRates &&
-      (this.isFresh(this.memoryDate, this.memorySource, today) || !retryDue)
+      (this.isFresh(
+        this.memoryDate,
+        this.memorySource,
+        today,
+        this.memoryRates,
+      ) ||
+        !retryDue)
     ) {
       return {
         date: this.memoryDate ?? today,
@@ -277,7 +300,8 @@ export class FxService implements OnModuleInit {
     const cached = await this.loadSnapshot(today);
     if (
       cached &&
-      (this.isFresh(cached.date, cached.source, today) || !retryDue)
+      (this.isFresh(cached.date, cached.source, today, cached.rates) ||
+        !retryDue)
     ) {
       this.memoryRates = cached.rates;
       this.memoryDate = cached.date;

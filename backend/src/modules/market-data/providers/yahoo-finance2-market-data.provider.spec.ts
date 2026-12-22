@@ -59,6 +59,30 @@ function quarter(date: string, figures: Record<string, number>) {
   return { periodType: '3M', date: new Date(date), ...padding, ...figures };
 }
 
+/** Yahoo's raw time-series answer, as the statement-currency lookup reads it. */
+function timeSeriesIn(currency: string): Response {
+  const point = (asOfDate: string) => ({
+    asOfDate,
+    periodType: '3M',
+    currencyCode: currency,
+    reportedValue: { raw: 1 },
+  });
+  return new Response(
+    JSON.stringify({
+      timeseries: {
+        result: [
+          {
+            meta: { type: ['quarterlyTotalAssets'] },
+            quarterlyTotalAssets: [point('2026-06-30'), point('2026-09-30')],
+          },
+          { meta: { type: ['quarterlyTotalRevenue'] } },
+        ],
+      },
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  );
+}
+
 function setup() {
   const provider = new YahooFinance2MarketDataProvider();
   const yahoo: FakeYahoo = {
@@ -73,15 +97,46 @@ function setup() {
 }
 
 let clock: jest.SpyInstance<number, []>;
+let fetchSpy: jest.SpyInstance<Promise<Response>, Parameters<typeof fetch>>;
 
 beforeEach(() => {
   clock = jest.spyOn(Date, 'now').mockReturnValue(NOW);
   jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  // The statement-currency lookup calls fetch directly; never reach Yahoo.
+  fetchSpy = jest
+    .spyOn(global, 'fetch')
+    .mockImplementation(() => Promise.resolve(timeSeriesIn('USD')));
 });
 
 afterEach(() => jest.restoreAllMocks());
 
 describe('YahooFinance2MarketDataProvider quotes', () => {
+  it('reads GBp as pence and GBP as pounds', async () => {
+    const { provider, yahoo } = setup();
+    yahoo.quote
+      .mockResolvedValueOnce({
+        symbol: 'SHEL.L',
+        regularMarketPrice: 3787.5,
+        currency: 'GBp',
+        marketState: 'REGULAR',
+      })
+      .mockResolvedValueOnce({
+        symbol: 'SGLN.L',
+        regularMarketPrice: 39.5,
+        currency: 'GBP',
+        marketState: 'REGULAR',
+      });
+
+    await expect(provider.getQuote('SHEL.L')).resolves.toMatchObject({
+      priceCents: 3788,
+      currency: 'GBP',
+    });
+    await expect(provider.getQuote('SGLN.L')).resolves.toMatchObject({
+      priceCents: 3950,
+      currency: 'GBP',
+    });
+  });
+
   it('uses the quote API while Yahoo grants a crumb', async () => {
     const { provider, yahoo } = setup();
     yahoo.quote.mockResolvedValue({
@@ -270,5 +325,142 @@ describe('YahooFinance2MarketDataProvider fundamentals', () => {
     expect(f.interestIncome).toBeNull();
     expect(f.totalRevenue).toBe(114.477e9);
     expect(f.marketCap).toBe(Math.round(14.5e9 * 200));
+  });
+});
+
+describe('YahooFinance2MarketDataProvider statement currency', () => {
+  const withoutCrumb = (yahoo: FakeYahoo) => {
+    yahoo.quoteSummary.mockImplementation(crumbRefused);
+    yahoo.quote.mockImplementation(crumbRefused);
+  };
+
+  it('reads it from the raw time series without a crumb (Infosys trades in INR, reports in USD)', async () => {
+    const { provider, yahoo } = setup();
+    withoutCrumb(yahoo);
+    yahoo.chart.mockResolvedValue(
+      chart({ symbol: 'INFY.NS', currency: 'INR', regularMarketPrice: 1118.1 }),
+    );
+    yahoo.search.mockResolvedValue({
+      quotes: [{ symbol: 'INFY.NS', sector: 'Technology' }],
+    });
+    yahoo.fundamentalsTimeSeries.mockResolvedValue([
+      quarter('2026-09-30', {
+        totalDebt: 516e6,
+        ordinarySharesNumber: 4_050_360_983,
+      }),
+    ]);
+
+    const f = await provider.getFundamentals('INFY.NS');
+
+    expect(f).toMatchObject({
+      currency: 'INR',
+      reportingCurrency: 'USD',
+      totalDebt: 516e6,
+      marketCap: Math.round(4_050_360_983 * 1118.1),
+    });
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/timeseries/INFY.NS?'),
+      expect.anything(),
+    );
+  });
+
+  it('takes it from financialData while Yahoo grants a crumb', async () => {
+    const { provider, yahoo } = setup();
+    yahoo.quoteSummary.mockResolvedValue({
+      financialData: { financialCurrency: 'USD', totalDebt: 890e6 },
+      summaryDetail: { marketCap: 4.529e12 },
+      assetProfile: { sector: 'Technology' },
+    });
+    yahoo.quote.mockResolvedValue({
+      regularMarketPrice: 1118.1,
+      currency: 'INR',
+    });
+
+    const f = await provider.getFundamentals('INFY.NS');
+
+    expect(f).toMatchObject({
+      currency: 'INR',
+      reportingCurrency: 'USD',
+      marketCap: 4.529e12,
+      totalDebt: 890e6,
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('gives LSE prices and market cap in pounds, not pence', async () => {
+    const { provider, yahoo } = setup();
+    withoutCrumb(yahoo);
+    yahoo.chart.mockResolvedValue(
+      chart({
+        symbol: 'SHEL.L',
+        currency: 'GBp',
+        regularMarketPrice: 3787.5,
+        fiftyTwoWeekHigh: 3900,
+        fiftyTwoWeekLow: 2600,
+      }),
+    );
+    yahoo.search.mockResolvedValue({
+      quotes: [{ symbol: 'SHEL.L', sector: 'Energy' }],
+    });
+    yahoo.fundamentalsTimeSeries.mockResolvedValue([
+      quarter('2026-09-30', {
+        totalDebt: 76.075e9,
+        ordinarySharesNumber: 5_699_084_708,
+      }),
+    ]);
+
+    const f = await provider.getFundamentals('SHEL.L');
+
+    expect(f).toMatchObject({
+      currency: 'GBP',
+      reportingCurrency: 'USD',
+      week52High: 39,
+      week52Low: 26,
+      marketCap: Math.round(5_699_084_708 * 37.875),
+    });
+  });
+
+  it("leaves an ADR's market cap unknown without a crumb, as its share count is in home shares", async () => {
+    const { provider, yahoo } = setup();
+    withoutCrumb(yahoo);
+    yahoo.chart.mockResolvedValue(
+      chart({ symbol: 'TSM', currency: 'USD', regularMarketPrice: 358.4 }),
+    );
+    yahoo.search.mockResolvedValue({
+      quotes: [{ symbol: 'TSM', sector: 'Technology' }],
+    });
+    yahoo.fundamentalsTimeSeries.mockResolvedValue([
+      quarter('2026-09-30', {
+        totalDebt: 1.04e12,
+        totalAssets: 7.4e12,
+        ordinarySharesNumber: 25.9e9, // ordinary shares; one ADR is five
+      }),
+    ]);
+    fetchSpy.mockImplementation(() => Promise.resolve(timeSeriesIn('TWD')));
+
+    const f = await provider.getFundamentals('TSM');
+
+    expect(f).toMatchObject({
+      currency: 'USD',
+      reportingCurrency: 'TWD',
+      marketCap: null,
+      totalAssets: 7.4e12,
+    });
+  });
+
+  it('is left unknown when the lookup fails, and the rest still loads', async () => {
+    const { provider, yahoo } = setup();
+    withoutCrumb(yahoo);
+    yahoo.chart.mockResolvedValue(chart());
+    yahoo.search.mockResolvedValue({
+      quotes: [{ symbol: 'JPM', sector: 'Financial Services' }],
+    });
+    fetchSpy.mockRejectedValue(new Error('network down'));
+
+    const f = await provider.getFundamentals('JPM');
+
+    expect(f.reportingCurrency).toBeNull();
+    expect(f.sector).toBe('Financials');
+    expect(f.week52High).toBe(366.5);
   });
 });

@@ -59,6 +59,27 @@ describe('generateExplanations', () => {
     expect(explained.explanation).not.toContain('total assets');
   });
 
+  it('writes amounts in the trading currency', () => {
+    const debt = spec({
+      ruleId: 'debt_to_equity',
+      type: 'percentage',
+      threshold: 33.33,
+    });
+    const f = fundamentals({
+      totalDebt: 47.8e9,
+      marketCap: 4.53e12,
+      currency: 'INR',
+    });
+    const evaluated = new DebtRulePlugin().evaluate(f, debt);
+    const [explained] = generateExplanations([evaluated], f, {
+      debt_to_equity: debt,
+    });
+
+    expect(explained.explanation).toContain(
+      'Total debt of ₹47.8B divided by market capitalization of ₹4.5T',
+    );
+  });
+
   it("quotes the threshold that was applied, including a user's override", () => {
     const overridden = spec({
       ruleId: 'debt_to_equity',

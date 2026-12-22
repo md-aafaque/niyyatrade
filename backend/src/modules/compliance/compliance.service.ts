@@ -24,7 +24,9 @@ const CACHE_TTL_INSUFFICIENT = 600;
 // v2: reports can be INSUFFICIENT_DATA (no more pass-when-data-is-missing).
 // v3: Yahoo works without a crumb; interest is compared with same-quarter revenue.
 // v4: INSUFFICIENT_DATA reports are no longer cached for a day.
-const CACHE_PREFIX = 'compliance:eval:v4';
+// v5: debt and market cap are in one currency, and market cap stays the
+//     debt base even when debt exceeds it.
+const CACHE_PREFIX = 'compliance:eval:v5';
 
 export const PREVIEW_FRAMEWORK_ID = 'preview';
 

@@ -3,17 +3,27 @@ import type { FinancialFundamentals } from '../../market-data/acl/market-data.sc
 import type { RuleResult } from './interfaces/rule-result.interface';
 import { debtBase } from './plugins/debt-rule.plugin';
 
-function formatAmount(value: number): string {
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  USD: '$',
+  INR: '₹',
+  GBP: '£',
+  EUR: '€',
+};
+
+/** Amounts are in the trading currency (MarketDataService converts them). */
+function formatAmount(value: number, currency: string): string {
+  const code = currency.toUpperCase();
+  const unit = CURRENCY_SYMBOLS[code] ?? `${code} `;
   if (value >= 1_000_000_000_000) {
-    return `$${(value / 1_000_000_000_000).toFixed(1)}T`;
+    return `${unit}${(value / 1_000_000_000_000).toFixed(1)}T`;
   }
   if (value >= 1_000_000_000) {
-    return `$${(value / 1_000_000_000).toFixed(1)}B`;
+    return `${unit}${(value / 1_000_000_000).toFixed(1)}B`;
   }
   if (value >= 1_000_000) {
-    return `$${(value / 1_000_000).toFixed(1)}M`;
+    return `${unit}${(value / 1_000_000).toFixed(1)}M`;
   }
-  return `$${value.toLocaleString()}`;
+  return `${unit}${value.toLocaleString()}`;
 }
 
 const pct = (spec: RuleSpec, fallback: number) =>
@@ -36,6 +46,8 @@ export function generateExplanations(
 
     const sector = fundamentals.sector ?? 'N/A';
     const ticker = fundamentals.ticker ?? 'N/A';
+    const money = (value: number) =>
+      formatAmount(value, fundamentals.currency ?? 'USD');
     let explanation = result.explanation;
 
     switch (result.ruleId) {
@@ -43,7 +55,7 @@ export function generateExplanations(
         const base = debtBase(fundamentals);
         if (base && fundamentals.totalDebt != null) {
           const ratio = (fundamentals.totalDebt / base.value) * 100;
-          explanation = `Total debt of ${formatAmount(fundamentals.totalDebt)} divided by ${base.label} of ${formatAmount(base.value)} equals ${ratio.toFixed(1)}%. ${
+          explanation = `Total debt of ${money(fundamentals.totalDebt)} divided by ${base.label} of ${money(base.value)} equals ${ratio.toFixed(1)}%. ${
             result.passed
               ? `This is below the ${pct(spec, 33.33)} threshold.`
               : `This is at or above the ${pct(spec, 33.33)} threshold.`
@@ -56,7 +68,7 @@ export function generateExplanations(
         if (fundamentals.interestIncome != null && fundamentals.totalRevenue) {
           const ratio =
             (fundamentals.interestIncome / fundamentals.totalRevenue) * 100;
-          explanation = `Interest income of ${formatAmount(fundamentals.interestIncome)} divided by total revenue of ${formatAmount(fundamentals.totalRevenue)} equals ${ratio.toFixed(1)}%. ${
+          explanation = `Interest income of ${money(fundamentals.interestIncome)} divided by total revenue of ${money(fundamentals.totalRevenue)} equals ${ratio.toFixed(1)}%. ${
             result.passed
               ? `This is below the ${pct(spec, 5)} threshold.`
               : `This is at or above the ${pct(spec, 5)} threshold.`
