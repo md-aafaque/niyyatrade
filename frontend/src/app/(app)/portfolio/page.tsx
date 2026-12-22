@@ -11,6 +11,7 @@ import { TopHoldings } from "@/components/portfolio/top-holdings";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SectionBoundary } from "@/components/ui/section-boundary";
 import { Search } from "lucide-react";
 import Link from "next/link";
 
@@ -50,51 +51,57 @@ export default function PortfolioPage() {
         </p>
       </div>
 
-      <PortfolioSummary
-        tickers={positionTickers}
-        frameworkSlugs={selectedFrameworks}
-        totalValueCents={data?.totalValueCents}
-        buyingPowerCents={data?.buyingPowerCents}
-        dailyChangePercent={data?.dailyChangePercent}
-        overallComplianceScore={data?.overallComplianceScore}
-        baseCurrency={userCurrency}
-        isLoading={summaryLoading}
-      />
+      <SectionBoundary title="The summary">
+        <PortfolioSummary
+          tickers={positionTickers}
+          frameworkSlugs={selectedFrameworks}
+          totalValueCents={data?.totalValueCents}
+          buyingPowerCents={data?.buyingPowerCents}
+          dailyChangePercent={data?.dailyChangePercent}
+          overallComplianceScore={data?.overallComplianceScore}
+          baseCurrency={userCurrency}
+          isLoading={summaryLoading}
+        />
+      </SectionBoundary>
 
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="lg:col-span-3 space-y-4">
-          {isLoading ? (
-            <PortfolioTable
-              positions={[]}
-              frameworkSlugs={selectedFrameworks}
-              isLoading
-            />
-          ) : data?.positions && data.positions.length > 0 ? (
-            <PortfolioTable
-              positions={data.positions}
-              frameworkSlugs={selectedFrameworks}
+          <SectionBoundary title="Your positions">
+            {isLoading ? (
+              <PortfolioTable
+                positions={[]}
+                frameworkSlugs={selectedFrameworks}
+                isLoading
+              />
+            ) : data?.positions && data.positions.length > 0 ? (
+              <PortfolioTable
+                positions={data.positions}
+                frameworkSlugs={selectedFrameworks}
+                isLoading={isLoading}
+              />
+            ) : (
+              <EmptyState
+                icon={Search}
+                title="Your portfolio is empty"
+                description="Search for an asset to place your first paper trade."
+                action={
+                  <Link
+                    href="/markets"
+                    className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-emerald-muted"
+                  >
+                    Browse Markets
+                  </Link>
+                }
+              />
+            )}
+          </SectionBoundary>
+
+          <SectionBoundary title="Recent activity">
+            <ActivityFeed
+              orders={data?.recentOrders ?? []}
               isLoading={isLoading}
             />
-          ) : (
-            <EmptyState
-              icon={Search}
-              title="Your portfolio is empty"
-              description="Search for an asset to place your first paper trade."
-              action={
-                <Link
-                  href="/markets"
-                  className="inline-flex h-9 items-center rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-colors hover:bg-emerald-muted"
-                >
-                  Browse Markets
-                </Link>
-              }
-            />
-          )}
-
-          <ActivityFeed
-            orders={data?.recentOrders ?? []}
-            isLoading={isLoading}
-          />
+          </SectionBoundary>
         </div>
 
         <div className="lg:col-span-2 space-y-4">
@@ -105,14 +112,18 @@ export default function PortfolioPage() {
             </>
           ) : data && data.positions.length > 0 ? (
             <>
-              <PortfolioComplianceGauge
-                tickers={positionTickers}
-                frameworkSlugs={selectedFrameworks}
-              />
-              <TopHoldings
-                positions={data.positions}
-                isLoading={isLoading}
-              />
+              <SectionBoundary title="Compliance health">
+                <PortfolioComplianceGauge
+                  tickers={positionTickers}
+                  frameworkSlugs={selectedFrameworks}
+                />
+              </SectionBoundary>
+              <SectionBoundary title="Top holdings">
+                <TopHoldings
+                  positions={data.positions}
+                  isLoading={isLoading}
+                />
+              </SectionBoundary>
             </>
           ) : null}
         </div>

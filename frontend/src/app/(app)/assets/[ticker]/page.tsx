@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
 import { KeyStats } from "@/components/asset/key-stats";
+import { SectionBoundary } from "@/components/ui/section-boundary";
 import { AssetPageClient } from "./client";
 import { ComplianceSection } from "./compliance-section";
 
@@ -44,17 +45,27 @@ export default async function AssetDetailPage({
       <AssetPageClient ticker={ticker}>
         <div className="grid gap-5 lg:grid-cols-5">
           <div className="lg:col-span-3 space-y-4">
-            <div className="rounded-lg border border-border bg-surface/50 p-4">
-              <AssetChart ticker={ticker} />
-            </div>
+            <SectionBoundary title="The chart">
+              <div className="rounded-lg border border-border bg-surface/50 p-4">
+                <AssetChart ticker={ticker} />
+              </div>
+            </SectionBoundary>
 
-            <KeyStats ticker={ticker} />
+            <SectionBoundary title="Key statistics">
+              <KeyStats ticker={ticker} />
+            </SectionBoundary>
           </div>
 
           <div className="lg:col-span-2 space-y-4">
-            <ComplianceSection ticker={ticker} />
-            <MarketDepth ticker={ticker} />
-            <OrderTicket ticker={ticker} />
+            <SectionBoundary title="The compliance report">
+              <ComplianceSection ticker={ticker} />
+            </SectionBoundary>
+            <SectionBoundary title="Market depth">
+              <MarketDepth ticker={ticker} />
+            </SectionBoundary>
+            <SectionBoundary title="The order ticket">
+              <OrderTicket ticker={ticker} />
+            </SectionBoundary>
           </div>
         </div>
       </AssetPageClient>
