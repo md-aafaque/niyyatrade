@@ -74,17 +74,29 @@ describe('DebtRulePlugin', () => {
       expect(result.dataAvailable).toBe(true);
     });
 
-    it('should return N/A when debt exceeds both market cap and total assets', () => {
+    it('should fail, not skip, when debt exceeds market cap', () => {
       const f = fundamentals({
         totalDebt: 1_500_000_000_000,
         marketCap: 1_000_000_000_000,
         totalAssets: 500_000_000_000,
       });
       const result = plugin.evaluate(f, rule);
-      // Debt larger than every available denominator means the ratio cannot
-      // be meaningfully computed here — treat as missing data.
-      expect(result.dataAvailable).toBe(false);
-      expect(result.actualValue).toBe('N/A');
+      // A ratio over 100% is a clear fail, not missing data.
+      expect(result.passed).toBe(false);
+      expect(result.actualValue).toBe('150.0%');
+      expect(result.dataAvailable).toBe(true);
+    });
+
+    it('should keep market cap as the base when debt exceeds it, even if total assets would pass', () => {
+      const f = fundamentals({
+        totalDebt: 15_000_000_000,
+        marketCap: 10_000_000_000, // 150%
+        totalAssets: 50_000_000_000, // 30% — would pass, must not be used
+      });
+      const result = plugin.evaluate(f, rule);
+      expect(result.passed).toBe(false);
+      expect(result.actualValue).toBe('150.0%');
+      expect(result.explanation).not.toContain('total assets');
     });
   });
 
