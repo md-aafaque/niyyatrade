@@ -66,6 +66,7 @@ describe('FxService', () => {
       EUR: 0.92,
       AED: 3.67,
       SAR: 3.75,
+      JPY: 157, // a complete snapshot holds more than the account currencies
     };
     (service as any).memoryDate = new Date().toLocaleDateString('en-CA', {
       timeZone: 'Asia/Kolkata',
@@ -87,6 +88,7 @@ describe('FxService', () => {
       GBP: 0.8,
       AED: 3.67,
       SAR: 3.75,
+      JPY: 157,
     };
     (svc as any).memoryDate = new Date().toLocaleDateString('en-CA', {
       timeZone: 'Asia/Kolkata',
@@ -151,6 +153,76 @@ describe('FxService', () => {
       clock.mockReturnValue(now + FxService.REFRESH_RETRY_MS + 1);
       expect(await service.getRate('USD', 'INR')).toBe(95.2);
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('rates for every currency', () => {
+    const originalFetch = global.fetch;
+    const today = () =>
+      new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const apiRates = {
+      USD: 1,
+      INR: 90.5,
+      GBP: 0.79,
+      EUR: 0.93,
+      AED: 3.67,
+      SAR: 3.75,
+      TWD: 32.1,
+      JPY: 157.2,
+      xx: 2,
+      NOPE: 3,
+      BAD: -1,
+    };
+    const apiAnswer = () =>
+      jest.fn().mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ base: 'USD', rates: apiRates }),
+      });
+
+    afterEach(() => {
+      global.fetch = originalFetch;
+      (mockRedis.get as jest.Mock).mockResolvedValue(null);
+    });
+
+    it('keeps every rate the API returns, so statements in TWD or JPY convert', async () => {
+      (global as any).fetch = apiAnswer();
+
+      const snapshot = await service.refreshDailyRates();
+
+      expect(snapshot.rates).toMatchObject({
+        TWD: 32.1,
+        JPY: 157.2,
+        INR: 90.5,
+      });
+      expect(snapshot.rates).not.toHaveProperty('xx');
+      expect(snapshot.rates).not.toHaveProperty('NOPE');
+      expect(snapshot.rates).not.toHaveProperty('BAD');
+      expect(await service.getRate('TWD', 'USD')).toBeCloseTo(1 / 32.1, 6);
+    });
+
+    it("refreshes today's rates once when they cover only the account currencies", async () => {
+      // Stored earlier today by the code that kept six currencies.
+      const stored = {
+        date: today(),
+        base: 'USD',
+        rates: {
+          USD: 1,
+          INR: 92.59,
+          GBP: 0.79,
+          EUR: 0.93,
+          AED: 3.67,
+          SAR: 3.75,
+        },
+        source: 'exchangerate-api',
+        fetchedAt: new Date().toISOString(),
+      };
+      (mockRedis.get as jest.Mock).mockResolvedValue(JSON.stringify(stored));
+      const fetchMock = apiAnswer();
+      (global as any).fetch = fetchMock;
+
+      expect(await service.getRate('TWD', 'USD')).toBeCloseTo(1 / 32.1, 6);
+      expect(await service.getRate('USD', 'JPY')).toBe(157.2);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 });

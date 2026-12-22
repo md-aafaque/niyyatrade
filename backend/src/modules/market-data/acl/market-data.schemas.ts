@@ -47,7 +47,14 @@ export const FinancialFundamentalsSchema = z.object({
   volume: z.coerce.number().nullable(),
   week52High: z.coerce.number().nullable(),
   week52Low: z.coerce.number().nullable(),
+  /** Trading currency (ISO code). Market cap and prices are in it. */
   currency: z.string().default('USD'),
+  /**
+   * Currency of the company's statements (debt, assets, cash, interest,
+   * revenue), when the provider knows it. MarketDataService converts those
+   * figures to `currency` and keeps this as a record of where they came from.
+   */
+  reportingCurrency: z.string().nullable().optional(),
 });
 
 export type FinancialFundamentals = z.infer<typeof FinancialFundamentalsSchema>;

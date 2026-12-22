@@ -76,6 +76,24 @@ interface YfSearchQuote {
   industry?: string;
 }
 
+/**
+ * Yahoo's raw time-series answer, as far as the currency lookup reads it:
+ * each result holds its points under the key named in meta.type.
+ */
+interface YfTimeSeriesBody {
+  timeseries?: {
+    result?: Array<{ meta?: { type?: string[] } } & Record<string, unknown>>;
+  };
+}
+
+interface YfTimeSeriesPoint {
+  asOfDate?: string;
+  currencyCode?: string;
+}
+
+const TIMESERIES_URL =
+  'https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries';
+
 /** Fundamentals before schema validation (sector is still a free string). */
 interface FundamentalsDraft {
   ticker: string;
@@ -93,6 +111,7 @@ interface FundamentalsDraft {
   week52High: number | null;
   week52Low: number | null;
   currency: string;
+  reportingCurrency: string | null;
 }
 
 const finite = (value: unknown): number | null =>
@@ -189,9 +208,66 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
     return 'USD';
   }
 
-  /** LSE prices arrive in GBp (pence). */
+  /**
+   * LSE prices usually arrive in GBp (pence). The case matters: "GBP" is a
+   * price in pounds, which some LSE instruments quote in.
+   */
   private isPence(currency: string | undefined): boolean {
-    return (currency ?? '').toUpperCase() === 'GBP';
+    return currency === 'GBp' || currency?.toUpperCase() === 'GBX';
+  }
+
+  private fromPence(value: number | null, pence: boolean): number | null {
+    return value != null && pence ? value / 100 : value;
+  }
+
+  /** quoteSummary's financialData names the statements' currency. */
+  private financialCurrency(
+    financialData: YfQuoteSummaryShape['financialData'],
+  ): string | null {
+    const code = (financialData as { financialCurrency?: unknown } | undefined)
+      ?.financialCurrency;
+    return typeof code === 'string' && code ? code.toUpperCase() : null;
+  }
+
+  /**
+   * The currency of a company's statements, from Yahoo's time series (no
+   * crumb needed). yahoo-finance2 drops this field from its results, so this
+   * reads one series raw. Null when the lookup fails: the figures are then
+   * taken to be in the trading currency, as before.
+   */
+  private async reportingCurrency(ticker: string): Promise<string | null> {
+    const now = Math.floor(Date.now() / 1000);
+    const url =
+      `${TIMESERIES_URL}/${encodeURIComponent(ticker)}` +
+      `?type=quarterlyTotalAssets,quarterlyTotalRevenue` +
+      `&period1=${now - 400 * 86400}&period2=${now}`;
+    try {
+      const res = await this.call(
+        fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
+        }),
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await this.call(res.json())) as YfTimeSeriesBody;
+      let latest: YfTimeSeriesPoint | undefined;
+      for (const series of body.timeseries?.result ?? []) {
+        const type = series.meta?.type?.[0];
+        const points = type ? series[type] : undefined;
+        if (!Array.isArray(points)) continue;
+        for (const point of points as Array<YfTimeSeriesPoint | null>) {
+          if (!point?.currencyCode) continue;
+          if (!latest || (point.asOfDate ?? '') > (latest.asOfDate ?? '')) {
+            latest = point;
+          }
+        }
+      }
+      return latest?.currencyCode?.toUpperCase() ?? null;
+    } catch (err) {
+      this.logger.warn(
+        `reporting currency lookup failed for ${ticker}: ${(err as Error).message}`,
+      );
+      return null;
+    }
   }
 
   private mapMarketState(state: string | undefined): MarketStatus {
@@ -412,6 +488,10 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
     const summaryDetail = quoteSummary.summaryDetail;
     const keyStats = quoteSummary.defaultKeyStatistics;
     const assetProfile = quoteSummary.assetProfile;
+    // summaryDetail.marketCap is already in pounds for LSE shares; the
+    // 52-week range comes in the quote's pence.
+    const tradingCurrency = quote.currency ?? 'USD';
+    const pence = this.isPence(tradingCurrency);
 
     const base: FundamentalsDraft = {
       ticker: ticker.toUpperCase(),
@@ -426,9 +506,10 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
       peRatio: summaryDetail?.trailingPE ?? null,
       dividendYield: summaryDetail?.dividendYield ?? null,
       volume: quote.regularMarketVolume ?? null,
-      week52High: quote.fiftyTwoWeekHigh ?? null,
-      week52Low: quote.fiftyTwoWeekLow ?? null,
-      currency: quote.currency ?? 'USD',
+      week52High: this.fromPence(quote.fiftyTwoWeekHigh ?? null, pence),
+      week52Low: this.fromPence(quote.fiftyTwoWeekLow ?? null, pence),
+      currency: pence ? 'GBP' : tradingCurrency,
+      reportingCurrency: this.financialCurrency(financialData),
     };
 
     // Revenue deliberately skips financialData.totalRevenue: that figure is
@@ -440,7 +521,7 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
     base.marketCap ??= this.marketCap(
       sharesOutstanding,
       quote.regularMarketPrice,
-      quote.currency,
+      tradingCurrency,
     );
     return FinancialFundamentalsSchema.parse(base);
   }
@@ -448,10 +529,14 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
   private async fundamentalsWithoutCrumb(
     ticker: string,
   ): Promise<FinancialFundamentals> {
-    const [meta, profile] = await Promise.all([
+    const [meta, profile, reportingCurrency] = await Promise.all([
       this.chartMeta(ticker),
       this.searchProfile(ticker),
+      this.reportingCurrency(ticker),
     ]);
+    const tradingCurrency =
+      meta.currency ?? this.deriveCurrencyFromTicker(ticker);
+    const pence = this.isPence(tradingCurrency);
     const base: FundamentalsDraft = {
       ticker: ticker.toUpperCase(),
       marketCap: null,
@@ -465,24 +550,40 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
       peRatio: null,
       dividendYield: null,
       volume: meta.regularMarketVolume ?? null,
-      week52High: meta.fiftyTwoWeekHigh ?? null,
-      week52Low: meta.fiftyTwoWeekLow ?? null,
-      currency: meta.currency ?? this.deriveCurrencyFromTicker(ticker),
+      week52High: this.fromPence(meta.fiftyTwoWeekHigh ?? null, pence),
+      week52Low: this.fromPence(meta.fiftyTwoWeekLow ?? null, pence),
+      currency: pence ? 'GBP' : tradingCurrency,
+      reportingCurrency,
     };
 
     const { sharesOutstanding } = await this.applyQuarterlyFigures(
       ticker,
       base,
     );
-    base.marketCap = this.marketCap(
-      sharesOutstanding,
-      meta.regularMarketPrice,
-      meta.currency,
-    );
+    // Shares × price overstates an ADR's market cap: the statements count
+    // the company's home shares, while the price is per receipt (one TSM
+    // ADR is five shares, one BABA ADR eight). A US listing that reports in
+    // another currency is treated as one, and its market cap left unknown,
+    // so the debt screen uses total assets instead of a ratio several
+    // times too small. (quoteSummary's market cap, on the crumb path, is
+    // correct for ADRs.)
+    const usListing = tradingCurrency === 'USD' && !ticker.includes('.');
+    const likelyAdr =
+      usListing && reportingCurrency != null && reportingCurrency !== 'USD';
+    base.marketCap = likelyAdr
+      ? null
+      : this.marketCap(
+          sharesOutstanding,
+          meta.regularMarketPrice,
+          tradingCurrency,
+        );
     return FinancialFundamentalsSchema.parse(base);
   }
 
-  /** Shares × price, in the currency the statements are reported in. */
+  /**
+   * Shares × price, in the trading currency (pounds for pence quotes). The
+   * statements may be in another currency; MarketDataService converts them.
+   */
   private marketCap(
     shares: number | null,
     price: number | null | undefined,
