@@ -101,3 +101,13 @@ export const MarketDepthSchema = z.object({
 });
 
 export type MarketDepth = z.infer<typeof MarketDepthSchema>;
+
+/**
+ * Whether a book holds any real order: venues send five zero-priced levels
+ * when there are none, which must not count as a book.
+ */
+export function hasPricedLevels(depth: MarketDepth): boolean {
+  return [...depth.buy, ...depth.sell].some(
+    (level) => level.price > 0 && level.quantity > 0,
+  );
+}
