@@ -7,6 +7,7 @@ import type {
   SearchResult,
   MarketDepth,
 } from '../acl/market-data.schemas';
+import { hasPricedLevels } from '../acl/market-data.schemas';
 
 @Injectable()
 export class MultiMarketDataProvider implements IMarketDataProvider {
@@ -189,7 +190,7 @@ export class MultiMarketDataProvider implements IMarketDataProvider {
     for (const { name, p } of this.chain(ticker)) {
       try {
         const depth = await p.getDepth(ticker);
-        if (depth && (depth.buy.length > 0 || depth.sell.length > 0)) {
+        if (depth && hasPricedLevels(depth)) {
           return depth;
         }
       } catch (err) {
