@@ -15,6 +15,7 @@ import type {
   SearchResult,
   MarketDepth,
 } from './acl/market-data.schemas';
+import { hasPricedLevels } from './acl/market-data.schemas';
 
 const CACHE_TTLS = {
   QUOTE: 3,
@@ -235,11 +236,12 @@ export class MarketDataService {
 
     try {
       const depth = await this.provider.getDepth(ticker);
-      if (depth && depth.buy.length > 0) {
+      if (depth && hasPricedLevels(depth)) {
         await this.cacheSet(key, 3, depth);
         return depth;
       }
-      // Fallback synthetic depth from quote (so UI never empty)
+      // No real book (none sent, or only zero-priced levels): model one from
+      // the quote, flagged isSynthetic so the UI labels it indicative.
       const quote = await this.getQuote(ticker);
       const price = quote.priceCents / 100;
       const spread = price * 0.002;
