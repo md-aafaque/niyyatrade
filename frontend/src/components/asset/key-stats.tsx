@@ -83,6 +83,14 @@ export function KeyStats({ ticker }: KeyStatsProps) {
     return formatCents(Math.round(val * 100), currency);
   };
 
+  const formatMoney = (val: number | null) => {
+    if (val == null) return "N/A";
+    return formatDollarsCompact(val, currency);
+  };
+
+  const reportedIn = data.reportingCurrency?.toUpperCase();
+  const converted = !!reportedIn && reportedIn !== currency.toUpperCase();
+
   return (
     <div className="rounded-lg border border-border bg-surface/50 p-4">
       <h2 className="mb-3 text-xs font-medium text-muted-foreground">
@@ -91,7 +99,7 @@ export function KeyStats({ ticker }: KeyStatsProps) {
       <div className="divide-y divide-border">
         <StatRow
           label="Market Cap"
-          value={formatDollarsCompact(data.marketCap, currency)}
+          value={formatMoney(data.marketCap)}
           tooltipTerm="market-cap"
         />
         <StatRow
@@ -121,7 +129,7 @@ export function KeyStats({ ticker }: KeyStatsProps) {
         />
         <StatRow
           label="Revenue (last quarter)"
-          value={formatDollarsCompact(data.totalRevenue, currency)}
+          value={formatMoney(data.totalRevenue)}
           tooltipTerm="revenue"
         />
         <StatRow
@@ -137,6 +145,11 @@ export function KeyStats({ ticker }: KeyStatsProps) {
           />
         )}
       </div>
+      {converted && (
+        <p className="mt-3 text-[11px] text-muted-foreground">
+          {`${ticker.toUpperCase()} reports in ${reportedIn}; its statement figures are converted to ${currency.toUpperCase()} at today's rate.`}
+        </p>
+      )}
     </div>
   );
 }

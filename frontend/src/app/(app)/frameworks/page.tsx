@@ -13,6 +13,7 @@ import type { Framework } from "@/lib/services/identity";
 import { useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
+import { SectionBoundary } from "@/components/ui/section-boundary";
 import {
   ShieldCheck,
   Leaf,
@@ -427,12 +428,14 @@ export default function FrameworksPage() {
                   Built from the same screening rules as the frameworks above, and private to you.
                 </p>
               </div>
-              <FrameworkBuilder
-                key={viewingData?.id ?? NEW_FRAMEWORK}
-                framework={viewingData?.isCustom ? viewingData : undefined}
-                onSaved={handleSaved}
-                onDeleted={handleDeleted}
-              />
+              <SectionBoundary title="The framework builder">
+                <FrameworkBuilder
+                  key={viewingData?.id ?? NEW_FRAMEWORK}
+                  framework={viewingData?.isCustom ? viewingData : undefined}
+                  onSaved={handleSaved}
+                  onDeleted={handleDeleted}
+                />
+              </SectionBoundary>
             </div>
           ) : viewingData ? (
             <div
@@ -457,12 +460,14 @@ export default function FrameworksPage() {
                   </p>
                 </div>
               </div>
-              <FrameworkDetail
-                key={viewingData.id}
-                framework={viewingData}
-                activeId={null}
-                prefs={prefs}
-              />
+              <SectionBoundary title="The framework's rules">
+                <FrameworkDetail
+                  key={viewingData.id}
+                  framework={viewingData}
+                  activeId={null}
+                  prefs={prefs}
+                />
+              </SectionBoundary>
             </div>
           ) : (
             <div className="flex h-full min-h-[300px] items-center justify-center rounded-xl border border-dashed border-border/60 bg-surface/20">
