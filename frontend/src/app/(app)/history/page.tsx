@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SectionBoundary } from "@/components/ui/section-boundary";
 import { Receipt, ChevronLeft, ChevronRight } from "lucide-react";
 
 export default function HistoryPage() {
@@ -67,7 +68,9 @@ export default function HistoryPage() {
           {data && data.items.length > 0 && (
             <>
               <div className={isFetching && !isLoading ? "opacity-60 transition-opacity" : ""} aria-live="polite" aria-busy={isFetching}>
-                <OrdersTable items={data.items} />
+                <SectionBoundary title="Your orders">
+                  <OrdersTable items={data.items} />
+                </SectionBoundary>
               </div>
 
               {data.pages > 1 && (
@@ -122,7 +125,9 @@ export default function HistoryPage() {
           {complianceData && complianceData.items.length > 0 && (
             <>
               <div className={complianceFetching && !complianceLoading ? "opacity-60 transition-opacity" : ""} aria-live="polite" aria-busy={complianceFetching}>
-                <ComplianceTable items={complianceData.items} />
+                <SectionBoundary title="Your compliance history">
+                  <ComplianceTable items={complianceData.items} />
+                </SectionBoundary>
               </div>
 
               {complianceData.pages > 1 && (

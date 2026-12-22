@@ -5,6 +5,7 @@ import { WatchlistTable } from "@/components/watchlist/watchlist-table";
 import { AddSymbol } from "@/components/watchlist/add-symbol";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/error-state";
+import { SectionBoundary } from "@/components/ui/section-boundary";
 import { Eye } from "lucide-react";
 
 export default function WatchlistPage() {
@@ -43,7 +44,9 @@ export default function WatchlistPage() {
       <AddSymbol existingTickers={tickers} />
 
       {items.length > 0 ? (
-        <WatchlistTable items={items} />
+        <SectionBoundary title="The watchlist">
+          <WatchlistTable items={items} />
+        </SectionBoundary>
       ) : (
         !isLoading && (
           <EmptyState
