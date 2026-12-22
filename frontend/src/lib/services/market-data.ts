@@ -63,12 +63,13 @@ export async function getFundamentals(ticker: string): Promise<Fundamentals> {
 
 export interface Fundamentals {
   ticker: string;
-  marketCap: number;
-  totalAssets: number;
+  /** Null when unknown, e.g. an ADR's without a crumb. */
+  marketCap: number | null;
+  totalAssets: number | null;
   totalDebt: number | null;
   cashAndEquivalents: number | null;
   interestIncome: number | null;
-  totalRevenue: number;
+  totalRevenue: number | null;
   sector: string;
   industry: string | null;
   peRatio: number | null;
@@ -76,7 +77,10 @@ export interface Fundamentals {
   volume: number | null;
   week52High: number | null;
   week52Low: number | null;
+  /** Trading currency; every amount above is in it. */
   currency?: string;
+  /** Currency of the company's statements, when it differs they were converted. */
+  reportingCurrency?: string | null;
 }
 
 export interface AssetInfo {

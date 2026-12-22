@@ -5,7 +5,7 @@ import { useQuote } from "@/lib/hooks/use-quote";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
 import { useMarketStatus } from "@/app/(app)/assets/[ticker]/client";
-import { cn } from "@/lib/utils";
+import { cn, formatCents } from "@/lib/utils";
 import type { DepthLevel } from "@/lib/services/market-data";
 
 interface MarketDepthProps {
@@ -59,10 +59,10 @@ export function MarketDepth({ ticker, currency }: MarketDepthProps) {
     1,
   );
 
-  const formatPrice = (p: number) => {
-    if (currency === "INR") return `₹${p.toFixed(2)}`;
-    return `$${p.toFixed(2)}`;
-  };
+  // The page doesn't pass a currency, so take the quote's: a fixed "$" showed
+  // rupee and pound books in dollars.
+  const bookCurrency = currency ?? quote?.currency ?? "USD";
+  const formatPrice = (p: number) => formatCents(Math.round(p * 100), bookCurrency);
 
   const formatQty = (q: number) => {
     if (q >= 1_00_000) return `${(q / 1_00_000).toFixed(1)}L`;
