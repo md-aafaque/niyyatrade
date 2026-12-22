@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   fetchWatchlist,
+  fetchWatchlistCompliance,
   addToWatchlist,
   removeFromWatchlist,
   type WatchlistItem,
@@ -18,6 +19,24 @@ export function useWatchlist() {
     queryFn: fetchWatchlist,
     staleTime: 30_000,
     enabled: hydrated ? !!token : false,
+    retry: 1,
+  });
+}
+
+/**
+ * Verdicts for the whole watchlist under the selected frameworks, in one
+ * request. Keyed under ["watchlist"], so adding or removing a ticker
+ * refreshes it too.
+ */
+export function useWatchlistCompliance(tickers: string[], frameworks: string[]) {
+  const token = useAuthStore((s) => s.token);
+  const hydrated = useAuthStore((s) => s._hydrated);
+  return useQuery({
+    queryKey: ["watchlist", "compliance", tickers.join(","), frameworks.join(",")],
+    queryFn: () => fetchWatchlistCompliance(frameworks),
+    staleTime: 60_000,
+    enabled:
+      (hydrated ? !!token : false) && tickers.length > 0 && frameworks.length > 0,
     retry: 1,
   });
 }
