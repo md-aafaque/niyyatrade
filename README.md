@@ -123,8 +123,8 @@ Design influences (studied, never cloned): TradingView (density), Zerodha Kite (
 
 ### Market data & portfolio
 - **Real-time-ish quotes + candles + search** across NASDAQ, NYSE, NSE, BSE, LSE and more (a 10,800-ticker universe), with `ExchangeBadge` and `MarketStatusBadge` (Open / Closed / Pre / After-hours).
-- **Multi-currency portfolios** (USD base + user currency) via daily `FxDailyRate` snapshots with stale-cache fallback.
-- **Watchlists**, asset pages with `AssetHeader`, `KeyStats`, TradingView Lightweight Charts, `ComplianceCard` + `RuleAccordion`.
+- **Multi-currency portfolios** (USD base + user currency) via daily `FxDailyRate` snapshots with stale-cache fallback. Company figures are shown in the trading currency: statements reported in another one (Infosys in USD, Shell in USD, TSMC in TWD) are converted at the day's rate.
+- **Watchlists** with a compliance badge per selected framework (one batch request), asset pages with `AssetHeader`, `KeyStats`, TradingView Lightweight Charts, `ComplianceCard` + `RuleAccordion`. Each data section has its own error boundary, so one failing widget doesn't blank the page.
 - **Dashboard:** P&L (realized/unrealized), positions table, diversification at a glance.
 
 ### UX & platform
@@ -176,7 +176,7 @@ sequenceDiagram
 | Rule ID | Check | Formula | Default |
 |---|---|---|---|
 | `sector_screen` | Business-activity screen | provider's sector **or** industry ∈ excluded list | Financials (banks, insurance, capital markets), brewers, wineries & distilleries, gambling, resorts & casinos, tobacco, aerospace & defense, adult entertainment |
-| `debt_to_equity` | Leverage screen | `totalDebt / marketCap` (current market cap as a proxy for the 12-month average; total assets if market cap is unusable) | < 33.33% |
+| `debt_to_equity` | Leverage screen | `totalDebt / marketCap`, both in the trading currency (current market cap as a proxy for the 12-month average; total assets only when market cap is unknown) | < 33.33% |
 | `interest_income` | Purity of income | `interestIncome / totalRevenue` | < 5% |
 
 Examples (live data, December 2026): **MSFT** `COMPLIANT`; **MO** `NON_COMPLIANT` (Tobacco industry); **JPM** `NON_COMPLIANT` (Financials); **AAPL** `INSUFFICIENT_DATA`: industry and debt (under 2% of market cap) pass, but the provider has no interest-income figure, so the engine refuses to call it compliant.
@@ -230,7 +230,7 @@ Yahoo Finance 2 (primary) → FMP (fallback) → Upstox (Indian equities NSE/BSE
 - **Redis caching:** quotes/candles/fundamentals cached (24h for compliance inputs); **stale-cache fallback** serves last-known-good on vendor outage; **request coalescing** prevents thundering herds (100 simultaneous AAPL requests → 1 upstream call).
 - **Timeouts:** 10 s fetch guards; cache invalidation uses `SCAN` (never `KEYS`).
 - **Production without paid keys:** with no FMP key or Upstox token the API runs on Yahoo alone; a missing fallback fails over instead of ever serving mock prices.
-- **FX service:** daily cron snapshots `FxDailyRate { date, base USD, rates JSON, source }` for multi-currency conversion with offline fallback.
+- **FX service:** `FxDailyRate { date, base USD, rates JSON, source }` snapshots, refreshed on demand when the stored one is from an earlier day (a sleeping free instance misses the midnight cron), with all 166 rates kept and an offline fallback.
 
 Supported: NASDAQ / NYSE / NSE / BSE / LSE + more via Yahoo; NSE/BSE fallback via Upstox (an extended Upstox token lasts one year).
 
@@ -371,7 +371,7 @@ Swagger/OpenAPI at **`/docs`** when backend runs (gate to non-prod recommended).
 | Custom frameworks | `GET/POST /frameworks/custom`, `PUT/DELETE /frameworks/custom/:id`, `POST /frameworks/custom/preview` | Build, edit, delete, preview unsaved rules |
 | Trading | `GET /portfolio`, `POST /portfolio/orders`, `DELETE /portfolio/orders/:id`, `POST /portfolio/reset` | Dashboard, place/cancel orders, reset to the starting balance |
 | History | `GET /history/orders`, `GET /history/compliance` | Order history, compliance audit trail |
-| Watchlist | `GET /watchlist`, `POST /watchlist`, `DELETE /watchlist/:ticker` | Watchlist with tickers |
+| Watchlist | `GET /watchlist`, `GET /watchlist/compliance?frameworks=…`, `POST /watchlist`, `DELETE /watchlist/:ticker` | Watchlist with tickers; every ticker's verdict under up to 5 frameworks in one call |
 | FX | `GET /fx/latest` | Daily snapshot for conversion |
 | Health | `GET /health`, `GET /health/live`, `GET /health/ready` | Render probes + deploy checks |
 
@@ -627,9 +627,9 @@ Plus [`DEPLOYMENT.md`](./DEPLOYMENT.md), [`AUDIT.md`](./AUDIT.md) (internal), `b
 
 ## 20. Roadmap
 
-**Shipped:** auth + JWT revocation + password reset, 4 frameworks with threshold overrides, **custom framework builder** (build, preview, save, screen), fail-closed `INSUFFICIENT_DATA` verdicts, paper trading (market/limit, fractional, FX-safe, market-hours gating), multi-provider market data with a no-keys production mode, watchlists, dashboard, Cmd+K, Pino + health checks (Sentry when a DSN is set), free-tier deploys (Render + Neon + Vercel) with a cold-start banner, SEO/OG, CI (lint, unit, API e2e) + Playwright e2e.
+**Shipped:** auth + JWT revocation + password reset, 4 frameworks with threshold overrides, **custom framework builder** (build, preview, save, screen), fail-closed `INSUFFICIENT_DATA` verdicts, paper trading (market/limit, fractional, FX-safe, market-hours gating), multi-provider market data with a no-keys production mode, watchlists with compliance badges, section-level error boundaries, dashboard, Cmd+K, Pino + health checks (Sentry when a DSN is set), free-tier deploys (Render + Neon + Vercel) with a cold-start banner, SEO/OG, CI (lint, unit, API e2e) + Playwright e2e.
 
-**Next:** Google OAuth backend strategy, dividend/corporate-action cron (`DIVIDEND` txn type reserved), exchange holiday calendar, a compliance column in the watchlist (needs a batch compliance endpoint), section-level error boundaries, functional price alerts, OpenAPI codegen to kill FE type duplication, Playwright in CI.
+**Next:** Google OAuth backend strategy, dividend/corporate-action cron (`DIVIDEND` txn type reserved), exchange holiday calendar, functional price alerts, OpenAPI codegen to kill FE type duplication, Playwright in CI.
 
 **Later:** refresh/silent renewal polish, email verification, volume series on charts, sharing custom frameworks, purification calculator, B2B API, mobile.
 
