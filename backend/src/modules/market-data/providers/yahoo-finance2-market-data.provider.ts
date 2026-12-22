@@ -666,6 +666,13 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
 
     const quotes =
       (result as { quotes?: Array<Record<string, unknown>> }).quotes ?? [];
+    // Pence prices are already in "cents" of a pound, as buildQuote treats
+    // them. Scaling them by 100 drew LSE charts 100x too high, ending in a
+    // cliff down to the live (pound) price.
+    const pence = this.isPence(
+      (result as { meta?: YfChartMeta }).meta?.currency,
+    );
+    const toCents = (price: number) => Math.round(pence ? price : price * 100);
 
     const timestamps = quotes
       .filter(
@@ -691,10 +698,10 @@ export class YahooFinance2MarketDataProvider implements IMarketDataProvider {
 
     return timestamps.map((t) => [
       t.ts,
-      Math.round(t.open * 100),
-      Math.round(t.high * 100),
-      Math.round(t.low * 100),
-      Math.round(t.close * 100),
+      toCents(t.open),
+      toCents(t.high),
+      toCents(t.low),
+      toCents(t.close),
       t.volume,
     ]);
   }
