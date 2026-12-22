@@ -4,14 +4,71 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { getQuotes, type MarketQuote } from "@/lib/services/market-data";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Badge } from "@/components/ui/badge";
 import { formatCents, formatPercent } from "@/lib/utils";
-import { useRemoveFromWatchlist } from "@/lib/hooks/use-watchlist";
+import { useRemoveFromWatchlist, useWatchlistCompliance } from "@/lib/hooks/use-watchlist";
+import { useFrameworks } from "@/lib/hooks/use-frameworks";
+import { useComplianceFrameworkStore } from "@/lib/stores/compliance-framework-store";
+import { VERDICT_STYLES } from "@/lib/compliance-verdict";
 import { X } from "lucide-react";
 import type { WatchlistItem } from "@/lib/services/watchlist";
+import type { Verdict } from "@/lib/services/compliance";
 import { useMemo } from "react";
 
 interface WatchlistTableProps {
   items: WatchlistItem[];
+}
+
+/** One badge per selected framework, as on the portfolio. */
+function ComplianceCell({
+  verdicts,
+  frameworkSlugs,
+  frameworkNames,
+  isLoading,
+}: {
+  verdicts?: Record<string, Verdict | null>;
+  frameworkSlugs: string[];
+  frameworkNames: Map<string, string>;
+  isLoading: boolean;
+}) {
+  if (frameworkSlugs.length === 0) {
+    return <span className="text-xs text-muted-foreground">--</span>;
+  }
+  if (isLoading) {
+    return <Skeleton className="h-4 w-20 rounded-full" />;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {frameworkSlugs.map((slug) => {
+        const name = frameworkNames.get(slug) ?? slug;
+        const verdict = verdicts?.[slug];
+        if (!verdict) {
+          return (
+            <Badge
+              key={slug}
+              variant="outline"
+              className="text-[10px] text-muted-foreground"
+              title={`${name}: couldn't be evaluated`}
+            >
+              --
+            </Badge>
+          );
+        }
+        const style = VERDICT_STYLES[verdict];
+        return (
+          <Badge
+            key={slug}
+            variant={verdict === "NON_COMPLIANT" ? "destructive" : "default"}
+            className={`text-[10px] ${style.badge}`}
+            title={name}
+          >
+            {style.label}
+          </Badge>
+        );
+      })}
+    </div>
+  );
 }
 
 function PriceCell({ quote, isLoading }: { quote?: MarketQuote; isLoading: boolean }) {
@@ -57,6 +114,20 @@ export function WatchlistTable({ items }: WatchlistTableProps) {
     refetchInterval: 2_500,
     refetchIntervalInBackground: false,
   });
+  const frameworkSlugs = useComplianceFrameworkStore((s) => s.selectedFrameworks);
+  const { data: compliance, isLoading: complianceLoading } = useWatchlistCompliance(
+    tickers,
+    frameworkSlugs,
+  );
+  const { data: frameworks } = useFrameworks();
+  const verdictsByTicker = useMemo(
+    () => new Map((compliance?.items ?? []).map((i) => [i.ticker, i.verdicts])),
+    [compliance],
+  );
+  const frameworkNames = useMemo(
+    () => new Map((frameworks ?? []).map((f) => [f.slug, f.name])),
+    [frameworks],
+  );
 
   if (items.length === 0) return null;
 
@@ -74,6 +145,9 @@ export function WatchlistTable({ items }: WatchlistTableProps) {
               </th>
               <th className="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">
                 Price / Change
+              </th>
+              <th className="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">
+                Compliance
               </th>
               <th className="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground hidden md:table-cell">
                 Sector
@@ -102,6 +176,14 @@ export function WatchlistTable({ items }: WatchlistTableProps) {
                 </td>
                 <td className="px-4 py-2.5">
                   <PriceCell quote={quotesMap?.[item.ticker]} isLoading={quotesLoading} />
+                </td>
+                <td className="px-4 py-2.5">
+                  <ComplianceCell
+                    verdicts={verdictsByTicker.get(item.ticker)}
+                    frameworkSlugs={frameworkSlugs}
+                    frameworkNames={frameworkNames}
+                    isLoading={complianceLoading}
+                  />
                 </td>
                 <td className="px-4 py-2.5 text-xs text-muted-foreground hidden md:table-cell">
                   {item.sector}
