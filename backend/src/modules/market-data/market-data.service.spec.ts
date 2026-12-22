@@ -1,5 +1,7 @@
+import { Logger } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { MarketDataService } from './market-data.service';
+import type { FxService } from '../fx/fx.service';
 import type { IMarketDataProvider } from './providers/market-data-provider.interface';
 import type { FinancialFundamentals } from './acl/market-data.schemas';
 
@@ -24,25 +26,56 @@ const diageo = (
   ...overrides,
 });
 
+/** Infosys on NSE: trades in INR, reports in USD (Yahoo, 2026-12-22). */
+const infosys = (
+  overrides: Partial<FinancialFundamentals> = {},
+): FinancialFundamentals => ({
+  ticker: 'INFY.NS',
+  marketCap: 4.529e12,
+  totalAssets: 17.2e9,
+  totalDebt: 516e6,
+  cashAndEquivalents: 2.1e9,
+  interestIncome: 95e6,
+  totalRevenue: 5.08e9,
+  sector: 'Technology',
+  industry: 'Information Technology Services',
+  peRatio: 22.1,
+  dividendYield: 0.03,
+  volume: 6_400_000,
+  week52High: 1700,
+  week52Low: 1100,
+  currency: 'INR',
+  reportingCurrency: 'USD',
+  ...overrides,
+});
+
 function setup(result: FinancialFundamentals) {
   const redis = {
     get: jest.fn().mockResolvedValue(null),
     setex: jest.fn().mockResolvedValue('OK'),
   };
   const provider = { getFundamentals: jest.fn().mockResolvedValue(result) };
+  const fx = { getRate: jest.fn().mockResolvedValue(92.59) };
   const service = new MarketDataService(
     provider as unknown as IMarketDataProvider,
     redis as unknown as Redis,
+    fx as unknown as FxService,
   );
-  return { redis, service };
+  return { redis, fx, service };
 }
+
+beforeEach(() => {
+  jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+});
+
+afterEach(() => jest.restoreAllMocks());
 
 describe('MarketDataService fundamentals cache', () => {
   it('keeps complete fundamentals for a day', async () => {
     const { redis, service } = setup(diageo());
     await service.getFundamentals('DEO');
     expect(redis.setex).toHaveBeenCalledWith(
-      'md:v3:fundamentals:DEO',
+      'md:v4:fundamentals:DEO',
       86400,
       expect.any(String),
     );
@@ -52,7 +85,69 @@ describe('MarketDataService fundamentals cache', () => {
     const { redis, service } = setup(diageo({ sector: null, industry: null }));
     await service.getFundamentals('DEO');
     expect(redis.setex).toHaveBeenCalledWith(
-      'md:v3:fundamentals:DEO',
+      'md:v4:fundamentals:DEO',
+      600,
+      expect.any(String),
+    );
+  });
+});
+
+describe('MarketDataService statement currency', () => {
+  it('converts statement figures to the trading currency, so debt and market cap match', async () => {
+    const { redis, fx, service } = setup(infosys());
+
+    const f = await service.getFundamentals('INFY.NS');
+
+    expect(fx.getRate).toHaveBeenCalledWith('USD', 'INR');
+    expect(f).toMatchObject({
+      totalDebt: Math.round(516e6 * 92.59),
+      totalAssets: Math.round(17.2e9 * 92.59),
+      cashAndEquivalents: Math.round(2.1e9 * 92.59),
+      interestIncome: Math.round(95e6 * 92.59),
+      totalRevenue: Math.round(5.08e9 * 92.59),
+      // Already in rupees, or not money: left alone.
+      marketCap: 4.529e12,
+      week52High: 1700,
+      volume: 6_400_000,
+      peRatio: 22.1,
+      currency: 'INR',
+      reportingCurrency: 'USD',
+    });
+    expect(redis.setex).toHaveBeenCalledWith(
+      'md:v4:fundamentals:INFY.NS',
+      86400,
+      expect.any(String),
+    );
+  });
+
+  it('leaves figures alone when the company reports in its trading currency', async () => {
+    const { fx, service } = setup(diageo({ reportingCurrency: 'USD' }));
+
+    const f = await service.getFundamentals('DEO');
+
+    expect(fx.getRate).not.toHaveBeenCalled();
+    expect(f.totalDebt).toBe(22e9);
+  });
+
+  it("drops statement figures it can't convert, and rechecks them in 10 minutes", async () => {
+    const { redis, fx, service } = setup(infosys());
+    fx.getRate.mockRejectedValue(
+      new Error('FX rate not available for USD/INR'),
+    );
+
+    const f = await service.getFundamentals('INFY.NS');
+
+    expect(f).toMatchObject({
+      totalDebt: null,
+      totalAssets: null,
+      cashAndEquivalents: null,
+      interestIncome: null,
+      totalRevenue: null,
+      marketCap: 4.529e12,
+      sector: 'Technology',
+    });
+    expect(redis.setex).toHaveBeenCalledWith(
+      'md:v4:fundamentals:INFY.NS',
       600,
       expect.any(String),
     );

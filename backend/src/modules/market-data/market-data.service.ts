@@ -6,6 +6,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import Redis from 'ioredis';
+import { FxService } from '../fx/fx.service';
 import type { IMarketDataProvider } from './providers/market-data-provider.interface';
 import type {
   MarketQuote,
@@ -18,13 +19,23 @@ import type {
 const CACHE_TTLS = {
   QUOTE: 3,
   FUNDAMENTALS: 86400,
-  // Without a sector the screens can't run. Retry soon: the gap is often a
-  // transient upstream miss, and a day is too long to pin it.
+  // Without a sector (or with statement figures dropped for want of an FX
+  // rate) the screens can't run. Retry soon: the gap is often a transient
+  // upstream miss, and a day is too long to pin it.
   FUNDAMENTALS_INCOMPLETE: 600,
   CANDLES: 5,
   SEARCH: 3600,
   FX: 3600,
 } as const;
+
+/** Figures from the company's statements, in its reporting currency. */
+const STATEMENT_FIELDS = [
+  'totalDebt',
+  'totalAssets',
+  'cashAndEquivalents',
+  'interestIncome',
+  'totalRevenue',
+] as const;
 
 @Injectable()
 export class MarketDataService {
@@ -35,13 +46,52 @@ export class MarketDataService {
     private readonly provider: IMarketDataProvider,
     @Inject('REDIS_CLIENT')
     private readonly redis: Redis,
+    private readonly fx: FxService,
   ) {}
 
   // Bump the version when provider output changes meaning, so stale entries
   // (fundamentals live 24 h) are not served after a deploy.
   private cacheKey(type: string, ...parts: string[]): string {
     // v3: incomplete fundamentals are no longer cached for a day.
-    return `md:v3:${type}:${parts.join(':')}`;
+    // v4: statement figures are converted to the trading currency.
+    return `md:v4:${type}:${parts.join(':')}`;
+  }
+
+  /**
+   * Some companies report in another currency than their shares trade in:
+   * Infosys trades in INR and reports in USD, Shell trades in pence and
+   * reports in USD, TSMC's ADR trades in USD and reports in TWD. Market cap
+   * is in the trading currency, so the statement figures are converted to
+   * it; otherwise debt / market cap divides dollars by rupees. Without a
+   * rate the statement figures are dropped, so the screens report missing
+   * data instead of a wrong ratio.
+   */
+  private async inTradingCurrency(f: FinancialFundamentals): Promise<{
+    fundamentals: FinancialFundamentals;
+    ratesMissing: boolean;
+  }> {
+    const from = f.reportingCurrency?.toUpperCase();
+    const to = f.currency.toUpperCase();
+    if (!from || from === to) return { fundamentals: f, ratesMissing: false };
+
+    let rate: number;
+    try {
+      rate = await this.fx.getRate(from, to);
+    } catch (err) {
+      this.logger.warn(
+        `${f.ticker} reports in ${from} and trades in ${to}, with no ${from}/${to} rate (${(err as Error).message}); its statement figures are dropped`,
+      );
+      const dropped = { ...f };
+      for (const field of STATEMENT_FIELDS) dropped[field] = null;
+      return { fundamentals: dropped, ratesMissing: true };
+    }
+
+    const converted = { ...f };
+    for (const field of STATEMENT_FIELDS) {
+      const value = f[field];
+      converted[field] = value == null ? null : Math.round(value * rate);
+    }
+    return { fundamentals: converted, ratesMissing: false };
   }
 
   private async cacheGet<T>(key: string): Promise<T | null> {
@@ -109,10 +159,12 @@ export class MarketDataService {
     if (cached) return cached;
 
     try {
-      const fundamentals = await this.provider.getFundamentals(ticker);
+      const { fundamentals, ratesMissing } = await this.inTradingCurrency(
+        await this.provider.getFundamentals(ticker),
+      );
       await this.cacheSet(
         key,
-        fundamentals.sector
+        fundamentals.sector && !ratesMissing
           ? CACHE_TTLS.FUNDAMENTALS
           : CACHE_TTLS.FUNDAMENTALS_INCOMPLETE,
         fundamentals,
