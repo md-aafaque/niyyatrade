@@ -464,3 +464,46 @@ describe('YahooFinance2MarketDataProvider statement currency', () => {
     expect(f.week52High).toBe(366.5);
   });
 });
+
+describe('YahooFinance2MarketDataProvider candles', () => {
+  const bar = (open: number, close: number) => ({
+    date: new Date('2026-12-21T08:00:00Z'),
+    open,
+    high: Math.max(open, close) + 10,
+    low: Math.min(open, close) - 10,
+    close,
+    volume: 1_000,
+  });
+
+  it('charts LSE pence prices in pounds, like the quote', async () => {
+    const { provider, yahoo } = setup();
+    yahoo.chart.mockResolvedValue({
+      meta: { currency: 'GBp' },
+      quotes: [bar(3780, 3787.5)],
+    });
+
+    const [candle] = await provider.getCandles('SHEL.L', '1M');
+
+    // 3,787.5p is £37.875: 3788 "cents" of a pound, as getQuote reports.
+    expect(candle).toEqual([
+      Math.floor(Date.parse('2026-12-21T08:00:00Z') / 1000),
+      3780,
+      3798,
+      3770,
+      3788,
+      1_000,
+    ]);
+  });
+
+  it('keeps other currencies in cents', async () => {
+    const { provider, yahoo } = setup();
+    yahoo.chart.mockResolvedValue({
+      meta: { currency: 'USD' },
+      quotes: [bar(340.5, 342.01)],
+    });
+
+    const [candle] = await provider.getCandles('AAPL', '1M');
+
+    expect(candle.slice(1, 5)).toEqual([34050, 35201, 33050, 34201]);
+  });
+});
