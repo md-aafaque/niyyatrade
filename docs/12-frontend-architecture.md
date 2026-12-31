@@ -1,7 +1,7 @@
 # 12 — Frontend Architecture
 
 > **Document Status:** Living Document · v1.0
-> **Last Updated:** 2026-06-25
+> **Last Updated:** 2027-01-01
 > **Owner:** Principal Frontend Engineer
 > **Audience:** Frontend Engineers, UX Designers, Product Managers
 > **Depends On:** `05-information-architecture.md`, `08-component-library.md`, `13-api-design.md`
@@ -133,12 +133,16 @@ Only UI ephemeral state that needs to be accessed globally.
 
 Financial data has different caching needs. TanStack query keys must be meticulously designed.
 
-### 8.1 The "Stale Time" Strategy
-| Data Type | Query Key Pattern | Stale Time | Rationale |
-|---|---|---|---|
-| **Market Quote** | `['quote', ticker]` | 1 minute | Prices change constantly. Fetch frequently. |
-| **Compliance Report** | `['compliance', ticker, frameworkId]` | 24 hours | Fundamental data (Debt) only changes quarterly. Caching this aggressively saves massive backend compute. |
-| **Portfolio** | `['portfolio', userId]` | 5 minutes | Balances change when orders execute (handled by invalidation) or slowly over the day. |
+### 8.1 The "Stale Time" and Polling Strategy
+| Data Type | Query Key Pattern | Stale Time | Polling | Rationale |
+|---|---|---|---|---|
+| **Market Quote** | `['quote', ticker]` | 30 seconds | Every 15 s; none while the market is closed | Prices change constantly, but the free API is rate-limited upstream. The quote's own market status decides, so every component reading it stops together. |
+| **Candles** | `['market-data', ticker, 'candles', resolution, interval]` | 60 seconds | Every 60 s while the market is open | A bar per interval; the live quote ticks the last bar in between. |
+| **Order Book** | `['market-data', ticker, 'depth']` | 30 seconds | Every 15 s while it is on screen and the market is open | Nobody reads a book that is scrolled away. |
+| **Compliance Report** | `['compliance', ticker, frameworkId, userId]` | 60 seconds | None | Fundamental data (Debt) only changes quarterly, and the backend caches each report. |
+| **Portfolio** | `['portfolio']` | 2.5 seconds | Every 15 s | Placing, cancelling and resetting invalidate it at once; polling picks up live P&L and limit orders the server fills. |
+
+Every poll goes through `pollInterval` (`lib/polling.ts`): after a failed fetch it slows to once a minute, because a refused or rate-limited request repeated every few seconds only keeps it refused. Polls also pause while the tab is in the background.
 
 ### 8.2 Optimistic Updates
 When a user changes a framework threshold (e.g., from 33% to 30%), the backend takes time to re-evaluate the portfolio. We use Optimistic Updates: we immediately update the UI slider to 30% while the mutation runs in the background, keeping the app feeling snappy.
