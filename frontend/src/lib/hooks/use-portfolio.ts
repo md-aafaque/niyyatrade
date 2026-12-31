@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchPortfolio } from "@/lib/services/portfolio";
 import { portfolioKeys } from "@/lib/query-keys";
 import { useAuthStore } from "@/lib/stores/auth-store";
+import { LIVE_POLL_MS, pollInterval } from "@/lib/polling";
 
 export function usePortfolio(includeCompliance?: boolean) {
   const token = useAuthStore((s) => s.token);
@@ -14,7 +15,10 @@ export function usePortfolio(includeCompliance?: boolean) {
     queryFn: () => fetchPortfolio(includeCompliance),
     staleTime: 2_500,
     retry: 1,
-    refetchInterval: enabled ? 2_500 : false,
+    // Placing, cancelling and resetting refresh it at once (their mutations
+    // invalidate it); polling picks up live P&L and limit orders the server
+    // fills.
+    refetchInterval: (query) => pollInterval(LIVE_POLL_MS, query.state),
     enabled,
   });
 }
