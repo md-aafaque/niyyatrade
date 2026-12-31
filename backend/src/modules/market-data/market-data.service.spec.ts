@@ -1,11 +1,13 @@
-import { Logger } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { MarketDataService } from './market-data.service';
 import type { FxService } from '../fx/fx.service';
 import type { IMarketDataProvider } from './providers/market-data-provider.interface';
 import type {
+  ChartCandle,
   FinancialFundamentals,
   MarketDepth,
+  MarketQuote,
 } from './acl/market-data.schemas';
 
 const diageo = (
@@ -194,5 +196,226 @@ describe('MarketDataService depth', () => {
 
     expect(depth?.isSynthetic).toBe(true);
     expect(depth?.buy[0].price).toBeCloseTo(342.01 - 342.01 * 0.001, 2);
+  });
+});
+
+const aaplQuote: MarketQuote = {
+  ticker: 'AAPL',
+  priceCents: 34201,
+  changePercent: 0.4,
+  timestamp: '2026-12-31T15:00:00.000Z',
+  currency: 'USD',
+  marketStatus: 'OPEN',
+};
+
+const candles: ChartCandle[] = [
+  [1767110400, 34000, 34500, 33900, 34201, 1_000_000],
+  [1767196800, 34201, 34600, 34100, 34400, 900_000],
+];
+
+/** Redis that keeps what it's given, preloaded with `entries`. */
+function memoryRedis(entries: Record<string, unknown> = {}) {
+  const store = new Map(
+    Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]),
+  );
+  return {
+    get: jest.fn((key: string) => Promise.resolve(store.get(key) ?? null)),
+    setex: jest.fn((key: string, _ttl: number, value: string) => {
+      store.set(key, value);
+      return Promise.resolve('OK');
+    }),
+  };
+}
+
+function serviceWith(
+  provider: Partial<Record<keyof IMarketDataProvider, jest.Mock>>,
+  redis: { get: jest.Mock; setex: jest.Mock } = memoryRedis(),
+) {
+  return new MarketDataService(
+    provider as unknown as IMarketDataProvider,
+    redis as unknown as Redis,
+    { getRate: jest.fn().mockResolvedValue(1) } as unknown as FxService,
+  );
+}
+
+/** Lets every pending promise callback run. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('MarketDataService request coalescing', () => {
+  it('shares one provider call among concurrent requests for the same quote', async () => {
+    let answer!: (quote: MarketQuote) => void;
+    const provider = {
+      getQuote: jest.fn(
+        () =>
+          new Promise<MarketQuote>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    };
+    const service = serviceWith(provider);
+
+    const requests = [
+      service.getQuote('AAPL'),
+      service.getQuote('AAPL'),
+      service.getQuote('aapl'),
+    ];
+    await settle();
+    answer(aaplQuote);
+
+    await expect(Promise.all(requests)).resolves.toEqual([
+      aaplQuote,
+      aaplQuote,
+      aaplQuote,
+    ]);
+    expect(provider.getQuote).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the provider again once a shared call has failed', async () => {
+    const provider = {
+      getQuote: jest
+        .fn()
+        .mockRejectedValueOnce(new Error('Yahoo refused'))
+        .mockResolvedValueOnce(aaplQuote),
+    };
+    const redis = {
+      get: jest.fn().mockResolvedValue(null),
+      setex: jest.fn().mockResolvedValue('OK'),
+    };
+    const service = serviceWith(provider, redis);
+
+    await expect(service.getQuote('AAPL')).rejects.toBeInstanceOf(
+      HttpException,
+    );
+    await expect(service.getQuote('AAPL')).resolves.toEqual(aaplQuote);
+    expect(provider.getQuote).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one call for concurrent fundamentals requests too', async () => {
+    const provider = {
+      getFundamentals: jest.fn().mockResolvedValue(diageo()),
+    };
+    const service = serviceWith(provider);
+
+    await Promise.all([
+      service.getFundamentals('DEO'),
+      service.getFundamentals('DEO'),
+    ]);
+
+    expect(provider.getFundamentals).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MarketDataService last good copy', () => {
+  it('keeps a week-long copy of complete fundamentals', async () => {
+    const { redis, service } = setup(diageo());
+    await service.getFundamentals('DEO');
+    expect(redis.setex).toHaveBeenCalledWith(
+      'md:v4:fundamentals:DEO:last-good',
+      7 * 86400,
+      expect.any(String),
+    );
+  });
+
+  it('keeps no copy of incomplete fundamentals', async () => {
+    const { redis, service } = setup(diageo({ sector: null, industry: null }));
+    await service.getFundamentals('DEO');
+    expect(redis.setex).not.toHaveBeenCalledWith(
+      'md:v4:fundamentals:DEO:last-good',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('answers with the last complete fundamentals when the provider fails', async () => {
+    const service = serviceWith(
+      {
+        getFundamentals: jest
+          .fn()
+          .mockRejectedValue(new Error('Yahoo refused')),
+      },
+      memoryRedis({ 'md:v4:fundamentals:DEO:last-good': diageo() }),
+    );
+
+    await expect(service.getFundamentals('DEO')).resolves.toEqual(diageo());
+  });
+
+  it('still reports the provider error when there is no copy', async () => {
+    const service = serviceWith({
+      getFundamentals: jest.fn().mockRejectedValue(new Error('Yahoo refused')),
+    });
+
+    const err = await service.getFundamentals('DEO').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpException);
+    expect((err as HttpException).getStatus()).toBe(502);
+  });
+
+  it('answers an incomplete fetch with the last complete copy and rechecks in 10 minutes', async () => {
+    const redis = memoryRedis({
+      'md:v4:fundamentals:DEO:last-good': diageo(),
+    });
+    const service = serviceWith(
+      {
+        getFundamentals: jest
+          .fn()
+          .mockResolvedValue(diageo({ sector: null, industry: null })),
+      },
+      redis,
+    );
+
+    await expect(service.getFundamentals('DEO')).resolves.toEqual(diageo());
+    expect(redis.setex).toHaveBeenCalledWith(
+      'md:v4:fundamentals:DEO',
+      600,
+      JSON.stringify(diageo()),
+    );
+  });
+
+  it('answers with the last good candles when the provider fails', async () => {
+    const service = serviceWith(
+      { getCandles: jest.fn().mockRejectedValue(new Error('Yahoo refused')) },
+      memoryRedis({ 'md:v4:candles:AAPL:1M:1d:last-good': candles }),
+    );
+
+    await expect(
+      service.getCandles('AAPL', '1M', undefined, undefined, '1d'),
+    ).resolves.toEqual(candles);
+  });
+
+  it('keeps a copy of candles only when there are some', async () => {
+    const redis = memoryRedis();
+    const provider = {
+      getCandles: jest
+        .fn()
+        .mockResolvedValueOnce(candles)
+        .mockResolvedValue([]),
+    };
+    const service = serviceWith(provider, redis);
+
+    await service.getCandles('AAPL', '1M', undefined, undefined, '1d');
+    await service.getCandles('AAPL', '1Y', undefined, undefined, '1wk');
+
+    expect(redis.setex).toHaveBeenCalledWith(
+      'md:v4:candles:AAPL:1M:1d:last-good',
+      86400,
+      JSON.stringify(candles),
+    );
+    expect(redis.setex).not.toHaveBeenCalledWith(
+      'md:v4:candles:AAPL:1Y:1wk:last-good',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('never answers with an old quote, which a trade could execute on', async () => {
+    const redis = memoryRedis({ 'md:v4:quote:AAPL:last-good': aaplQuote });
+    const service = serviceWith(
+      { getQuote: jest.fn().mockRejectedValue(new Error('Yahoo refused')) },
+      redis,
+    );
+
+    await expect(service.getQuote('AAPL')).rejects.toBeInstanceOf(
+      HttpException,
+    );
+    expect(redis.get).not.toHaveBeenCalledWith('md:v4:quote:AAPL:last-good');
   });
 });
