@@ -59,21 +59,34 @@ async function main() {
 
 const esgDefaultRules = {
   rules: {
+    // Both screens list industries, matched against the provider's industry
+    // (Yahoo Finance names). Whole sectors were too broad: Utilities took in
+    // wind and solar operators, Basic Materials gold miners and industrial
+    // gases, and Industrials freight, airlines and machinery makers.
     esg_carbon: {
       type: "esg_sector",
       ruleId: "esg_carbon",
       name: "Carbon Emissions",
-      bannedSectors: ["Energy", "Utilities", "Basic Materials"],
+      bannedSectors: [
+        "Oil & Gas Integrated",
+        "Oil & Gas E&P",
+        "Oil & Gas Midstream",
+        "Oil & Gas Refining & Marketing",
+        "Oil & Gas Equipment & Services",
+        "Oil & Gas Drilling",
+        "Thermal Coal",
+        "Coking Coal",
+      ],
       description:
-        "Companies in high-carbon sectors are flagged for environmental concern.",
+        "Companies that produce, refine, transport or service fossil fuels (oil, gas and coal) are flagged for their carbon exposure. Companies that burn fossil fuels, such as utilities and airlines, are not screened.",
     },
     esg_weapons: {
       type: "esg_sector",
       ruleId: "esg_weapons",
       name: "Weapons & Defense",
-      bannedSectors: ["Industrials"],
+      bannedSectors: ["Aerospace & Defense"],
       description:
-        "Companies involved in weapons manufacturing or defense contracting.",
+        "Companies in the aerospace and defense industry, where weapons makers and defense contractors sit. The provider's data doesn't separate defense from civil aerospace, so the whole industry is flagged.",
     },
     esg_tobacco_alcohol: {
       type: "ticker_list",

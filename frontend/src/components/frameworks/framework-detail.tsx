@@ -28,9 +28,9 @@ const FRAMEWORK_INFO: Record<string, { description: string; learnMore: string }>
   },
   esg: {
     description:
-      "The ESG (Environmental, Social, and Governance) framework screens companies on sustainability and ethical criteria. It evaluates carbon emissions, ethical business conduct, weapons involvement, employee satisfaction, and exposure to harmful industries.",
+      "The ESG (Environmental, Social, and Governance) framework screens companies on sustainability and ethical criteria. It excludes fossil-fuel producers, the aerospace and defense industry, and a list of tobacco and alcohol producers, and lists two social criteria that have no data source yet.",
     learnMore:
-      "The ESG Framework evaluates investments across five key dimensions:\n\n\u2022 Carbon Emissions: Excludes companies in high-carbon sectors such as Energy, Utilities, and Basic Materials.\n\u2022 Ethical Conduct: Screens for harassment, exploitation, and unethical labor practices.\n\u2022 Weapons & Defense: Excludes companies involved in weapons manufacturing.\n\u2022 Employee Satisfaction: Evaluates labor practices and workplace conditions.\n\u2022 Tobacco & Alcohol: Excludes companies in the Consumer Defensive sector.\n\nESG screening is particularly relevant for investors who want their portfolio to reflect sustainability values.",
+      "The ESG Framework looks at five criteria:\n\n\u2022 Carbon Emissions: Excludes companies that produce, refine, transport or service fossil fuels (the oil, gas and coal industries). Companies that burn fossil fuels, such as utilities and airlines, are not screened.\n\u2022 Weapons & Defense: Excludes the aerospace and defense industry, where weapons makers and defense contractors sit. The data can't separate defense from civil aerospace, so the whole industry is flagged.\n\u2022 Tobacco & Alcohol: Excludes a list of tobacco and alcohol producers.\n\u2022 Ethical Conduct: Shown for transparency. There is no data source for it yet, so it doesn't affect the verdict.\n\u2022 Employee Satisfaction: Shown for transparency. There is no data source for it yet, so it doesn't affect the verdict.\n\nESG screening is particularly relevant for investors who want their portfolio to reflect sustainability values.",
   },
   "halal-aaoifi": {
     description:

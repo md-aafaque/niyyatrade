@@ -48,6 +48,10 @@ export function generateExplanations(
     const ticker = fundamentals.ticker ?? 'N/A';
     const money = (value: number) =>
       formatAmount(value, fundamentals.currency ?? 'USD');
+    const placeOf = (value: string) =>
+      value === fundamentals.industry
+        ? `the "${value}" industry`
+        : `the "${value}" sector`;
     let explanation = result.explanation;
 
     switch (result.ruleId) {
@@ -88,19 +92,21 @@ export function generateExplanations(
         break;
       }
 
+      // The ESG screens match an industry, or a whole sector if one is
+      // listed; actualValue is the one that decided.
       case 'esg_carbon':
-        explanation = `The company operates in the "${sector}" sector. ${
+        explanation = `Company operates in ${placeOf(result.actualValue)}. ${
           result.passed
-            ? `It is not one of the high-carbon sectors the framework excludes (${(spec.bannedSectors ?? []).join(', ')}). The company passes the carbon emissions screen.`
-            : `This sector is considered high-carbon. The ESG framework excludes companies with significant carbon exposure.`
+            ? 'It is not one of the fossil-fuel industries the ESG framework excludes.'
+            : 'It produces, refines, transports or services fossil fuels, so the ESG framework excludes it for its carbon exposure.'
         }`;
         break;
 
       case 'esg_weapons':
-        explanation = `Company operates in the "${sector}" sector. ${
+        explanation = `Company operates in ${placeOf(result.actualValue)}. ${
           result.passed
-            ? 'This sector does not indicate direct involvement in weapons or defense manufacturing.'
-            : 'The Industrials sector may include companies involved in weapons or defense contracting. This screen flags such exposure.'
+            ? 'It is not in the aerospace and defense industry.'
+            : "Weapons makers and defense contractors sit in this industry. The provider's data doesn't separate defense from civil aerospace, so the ESG framework flags the whole industry."
         }`;
         break;
 
