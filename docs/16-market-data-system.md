@@ -1,7 +1,7 @@
 # 16 — Market Data System
 
 > **Document Status:** Living Document · v1.0
-> **Last Updated:** 2026-06-25
+> **Last Updated:** 2027-01-01
 > **Owner:** Backend Engineering / Data Pipelines
 > **Audience:** Backend Engineers, Product Managers
 > **Depends On:** `09-domain-models.md`, `11-backend-architecture.md`
@@ -143,14 +143,17 @@ export type FinancialFundamentals = z.infer<typeof FinancialFundamentalsSchema>;
 
 ## 8. Data Types & Caching Strategy
 
-Not all financial data updates at the same frequency. We utilize distinct Redis TTLs (Time-to-Live) to minimize API calls while maintaining data accuracy.
+Not all financial data updates at the same frequency. We utilize distinct Redis TTLs (Time-to-Live) to minimize API calls while maintaining data accuracy. The values below are the ones in `market-data.service.ts`.
 
-| Data Type | Definition | Refresh Frequency | Redis TTL | Rationale |
+| Data Type | Definition | Redis TTL | Last good copy (§9.1) | Rationale |
 |---|---|---|---|---|
-| **Market Quotes** | Current Price, Daily Change, Volume | High | 1 Minute | Prices change constantly. Polling every second is too expensive. A 1-minute cache provides a realistic "delayed" feel. |
-| **Chart Candles** | Historical Open/High/Low/Close data | Medium | 1 Hour (for intraday), 24 Hours (for 1Y charts) | Historical data doesn't change once the day is closed. |
-| **Fundamentals** | Balance Sheet, Income Statement (Debt, Revenue) | Low | 24 Hours | Companies only report earnings 4 times a year. Caching this for 24 hours eliminates 99.9% of API calls to the fundamentals endpoint. |
-| **Asset Master** | Ticker lists, Names, Sectors | Very Low | 7 Days | Apple's sector and name rarely change. |
+| **Market Quotes** | Price, daily change, market status | 3 seconds | None | Trades execute on this price, so it is never more than a few seconds old and never served from an old copy. Open pages poll it every 15 s. |
+| **Order Book** | Five levels a side: real for NSE/BSE through Upstox, otherwise modelled from the quote and labelled indicative | 3 seconds | None | Follows the quote. Pages poll it every 15 s while it is on screen. |
+| **Chart Candles** | Open/High/Low/Close/Volume per interval | 60 seconds | 1 day | Pages refetch candles once a minute, and the live quote ticks the last bar in between. Past bars never change. |
+| **Fundamentals** | Debt, assets, cash, interest income, revenue, sector | 24 hours (10 minutes when incomplete) | 7 days, complete copies only | Companies only report earnings 4 times a year. An incomplete fetch (no sector, or no FX rate to convert the statements) is retried after 10 minutes. |
+| **Search** | Ticker search results | 1 hour | None | Listings rarely change. |
+
+Concurrent requests for the same key share one upstream call (`MarketDataService.coalesce`), so a burst of visitors opening the same ticker costs the provider one request.
 
 ---
 
@@ -158,13 +161,12 @@ Not all financial data updates at the same frequency. We utilize distinct Redis 
 
 External APIs go down. When they do, the platform must not crash.
 
-### 9.1 The "Stale Cache" Fallback
-If the Redis cache for AAPL fundamentals expires, the system attempts to fetch fresh data from the Vendor API.
-If the Vendor API returns a `500 Internal Server Error`:
-1. The ACL intercepts the error.
-2. It logs a high-priority alert.
-3. Instead of crashing, it queries Redis for the *stale* (expired) data.
-4. It serves the stale data to the Compliance Engine to ensure the user can still view the asset.
+### 9.1 The "Last Good Copy" Fallback
+If the Redis cache for AAPL fundamentals expires, the system attempts to fetch fresh data from the Vendor API. `MarketDataService` keeps a second copy of slow-moving data for when that fails:
+1. Every complete fundamentals fetch also writes a copy kept for 7 days; every non-empty candle fetch writes one kept for a day.
+2. If the vendor fails (an error, a timeout, a refused crumb), the service logs a warning and answers with that copy instead of an error, so compliance verdicts and charts keep working through the outage.
+3. If a fundamentals fetch comes back incomplete (no sector, or statement figures dropped for want of an FX rate), the service answers with the last complete copy if there is one, and asks the vendor again in 10 minutes.
+4. Quotes and order books get no copy. Trades execute on the quote, so an old price must never stand in for a live one: during an outage a quote request fails instead.
 
 ### 9.2 The `INSUFFICIENT_DATA` Failsafe
 As noted in `14-compliance-engine.md`, if the API successfully returns data, but critical fields (like `totalDebt`) are genuinely missing, the ACL maps them to `null`. The Compliance Engine is designed to interpret `null` inputs as an immediate `INSUFFICIENT_DATA` status, protecting the user from false positives.
@@ -184,7 +186,7 @@ As noted in `14-compliance-engine.md`, if the API successfully returns data, but
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| **Vendor Rate Limits** | High | If 100 users search for a new micro-cap stock simultaneously, we might hit the vendor's 30-requests-per-second limit before Redis caches the result. **Mitigation:** Implement request coalescing. If 10 requests for AAPL hit the ACL simultaneously, it only fires 1 external API call and distributes the result to all 10 waiting threads. |
+| **Vendor Rate Limits** | High | If 100 users search for a new micro-cap stock simultaneously, we might hit the vendor's 30-requests-per-second limit before Redis caches the result. **Mitigation:** Request coalescing, implemented in `MarketDataService.coalesce`. If 10 requests for AAPL hit the ACL simultaneously, it only fires 1 external API call and distributes the result to all 10 waiting requests (per instance; the Redis cache covers the requests that come after). |
 | **Silent API Changes** | High | A vendor changes the JSON key from `interestIncome` to `interest_income`. **Mitigation:** The Zod schema will immediately fail to parse it. The system will serve stale data and trigger a PagerDuty alert to the engineering team. |
 
 ---
@@ -194,7 +196,7 @@ As noted in `14-compliance-engine.md`, if the API successfully returns data, but
 | Feature | System Impact | Phase |
 |---|---|---|
 | **Multi-Vendor Fallbacks** | If Vendor A goes down, the ACL automatically attempts to fetch the data from Vendor B, mapping it to the same internal DTO. | Phase 3 |
-| **Real-Time Data Gateway** | Introducing a WebSocket server to stream real-time price ticks to the frontend, bypassing the 1-minute Redis cache. | Phase 4 |
+| **Real-Time Data Gateway** | Introducing a WebSocket server to stream real-time price ticks to the frontend, bypassing HTTP polling and the quote cache. | Phase 4 |
 
 ---
 
@@ -210,7 +212,7 @@ As noted in `14-compliance-engine.md`, if the API successfully returns data, but
 
 ## 14. Engineering Notes
 
-- **Request Coalescing (Thundering Herd Protection):** Use a `Promise` caching mechanism in the fetching service. If `fetchQuote('AAPL')` is called while a promise for AAPL is already pending, return the existing promise rather than initiating a second HTTP request.
+- **Request Coalescing (Thundering Herd Protection):** A `Promise` map in `MarketDataService`, keyed like the cache. If `getQuote('AAPL')` is called while a call for AAPL is already pending, it returns the pending promise rather than initiating a second HTTP request. Provider calls time out after 10 s, so a hung call can't hold up later requests.
 - **Never Log Raw Payloads:** Vendor APIs sometimes return proprietary or sensitive data headers. When logging validation failures, log the Zod error and the ticker, but do not dump the massive raw JSON payload into the logs to save log ingestion costs.
 
 ---
@@ -219,8 +221,8 @@ As noted in `14-compliance-engine.md`, if the API successfully returns data, but
 
 ### 15.1 What This Document Demonstrates
 - **Defensive Programming:** The entire premise of this document is "Don't trust external data." Building an Anti-Corruption Layer with Zod proves an understanding of how production systems actually break.
-- **Cost-Aware Engineering:** Recognizing that pulling real-time fundamentals on every page load will bankrupt a startup, and explicitly designing a tiered caching strategy (1 min vs 24h) to optimize the cloud bill.
-- **System Resilience:** The "Stale Cache" fallback strategy demonstrates an understanding of high availability—it's better to show yesterday's accurate balance sheet than to show a 500 Server Error today.
+- **Cost-Aware Engineering:** Recognizing that pulling real-time fundamentals on every page load will bankrupt a startup, and explicitly designing a tiered caching strategy (seconds for prices, a day for fundamentals) to optimize the cloud bill.
+- **System Resilience:** The "Last Good Copy" fallback demonstrates an understanding of high availability—it's better to show yesterday's accurate balance sheet than to show a 500 Server Error today.
 
 ---
 

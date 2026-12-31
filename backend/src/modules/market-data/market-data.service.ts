@@ -24,10 +24,25 @@ const CACHE_TTLS = {
   // rate) the screens can't run. Retry soon: the gap is often a transient
   // upstream miss, and a day is too long to pin it.
   FUNDAMENTALS_INCOMPLETE: 600,
-  CANDLES: 5,
+  // The frontend refetches candles once a minute, and the live quote ticks
+  // the last bar in between.
+  CANDLES: 60,
   SEARCH: 3600,
   FX: 3600,
 } as const;
+
+/**
+ * How long the last good copy of slow-moving data is kept, to answer with
+ * while the provider fails. Statements change quarterly and past candles not
+ * at all, so a copy a few days old is still right. Quotes and order books
+ * have no such copy: a trade must never execute on an old price.
+ */
+const LAST_GOOD_TTLS = {
+  FUNDAMENTALS: 7 * 86400,
+  CANDLES: 86400,
+} as const;
+
+const lastGoodKey = (key: string) => `${key}:last-good`;
 
 /** Figures from the company's statements, in its reporting currency. */
 const STATEMENT_FIELDS = [
@@ -41,6 +56,9 @@ const STATEMENT_FIELDS = [
 @Injectable()
 export class MarketDataService {
   private readonly logger = new Logger(MarketDataService.name);
+
+  /** Upstream calls under way, by cache key, shared by concurrent requests. */
+  private readonly inFlight = new Map<string, Promise<unknown>>();
 
   constructor(
     @Inject('MARKET_DATA_PROVIDER')
@@ -56,6 +74,40 @@ export class MarketDataService {
     // v3: incomplete fundamentals are no longer cached for a day.
     // v4: statement figures are converted to the trading currency.
     return `md:v4:${type}:${parts.join(':')}`;
+  }
+
+  /**
+   * Runs `load` once for concurrent requests with the same key, so a hundred
+   * visitors opening AAPL at the same moment cost the provider one call. It
+   * covers requests that arrive while the call is under way, on this
+   * instance; the Redis cache covers the ones that come after.
+   */
+  private coalesce<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const pending = this.inFlight.get(key);
+    if (pending) return pending as Promise<T>;
+    const call = load().finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, call);
+    return call;
+  }
+
+  /**
+   * After a provider error: the last good copy if one is kept (logged, so a
+   * long outage still shows), otherwise the error as an HTTP error.
+   */
+  private async lastGoodOrThrow<T>(
+    key: string,
+    err: unknown,
+    context: string,
+  ): Promise<T> {
+    const lastGood = await this.cacheGet<T>(lastGoodKey(key));
+    if (lastGood) {
+      this.logger.warn(
+        `${context} failed (${(err as Error).message}); serving the last good copy`,
+      );
+      return lastGood;
+    }
+    if (err instanceof HttpException) throw err;
+    this.mapProviderError(err, context);
   }
 
   /**
@@ -143,14 +195,16 @@ export class MarketDataService {
     const cached = await this.cacheGet<MarketQuote>(key);
     if (cached) return cached;
 
-    try {
-      const quote = await this.provider.getQuote(ticker);
-      await this.cacheSet(key, CACHE_TTLS.QUOTE, quote);
-      return quote;
-    } catch (err) {
-      if (err instanceof HttpException) throw err;
-      this.mapProviderError(err, `getQuote(${ticker})`);
-    }
+    return this.coalesce(key, async (): Promise<MarketQuote> => {
+      try {
+        const quote = await this.provider.getQuote(ticker);
+        await this.cacheSet(key, CACHE_TTLS.QUOTE, quote);
+        return quote;
+      } catch (err) {
+        if (err instanceof HttpException) throw err;
+        this.mapProviderError(err, `getQuote(${ticker})`);
+      }
+    });
   }
 
   async getFundamentals(ticker: string): Promise<FinancialFundamentals> {
@@ -159,22 +213,45 @@ export class MarketDataService {
     const cached = await this.cacheGet<FinancialFundamentals>(key);
     if (cached) return cached;
 
-    try {
-      const { fundamentals, ratesMissing } = await this.inTradingCurrency(
-        await this.provider.getFundamentals(ticker),
+    return this.coalesce(key, async (): Promise<FinancialFundamentals> => {
+      let fetched: {
+        fundamentals: FinancialFundamentals;
+        ratesMissing: boolean;
+      };
+      try {
+        fetched = await this.inTradingCurrency(
+          await this.provider.getFundamentals(ticker),
+        );
+      } catch (err) {
+        return this.lastGoodOrThrow(key, err, `getFundamentals(${ticker})`);
+      }
+
+      const { fundamentals, ratesMissing } = fetched;
+      if (fundamentals.sector && !ratesMissing) {
+        await this.cacheSet(key, CACHE_TTLS.FUNDAMENTALS, fundamentals);
+        await this.cacheSet(
+          lastGoodKey(key),
+          LAST_GOOD_TTLS.FUNDAMENTALS,
+          fundamentals,
+        );
+        return fundamentals;
+      }
+
+      // Incomplete (no sector, or figures dropped for want of an FX rate):
+      // the screens can't run on it, so answer with the last complete copy
+      // if there is one. Either way, look upstream again in 10 minutes.
+      const lastGood = await this.cacheGet<FinancialFundamentals>(
+        lastGoodKey(key),
       );
-      await this.cacheSet(
-        key,
-        fundamentals.sector && !ratesMissing
-          ? CACHE_TTLS.FUNDAMENTALS
-          : CACHE_TTLS.FUNDAMENTALS_INCOMPLETE,
-        fundamentals,
-      );
-      return fundamentals;
-    } catch (err) {
-      if (err instanceof HttpException) throw err;
-      this.mapProviderError(err, `getFundamentals(${ticker})`);
-    }
+      if (lastGood) {
+        this.logger.warn(
+          `getFundamentals(${ticker}) came back incomplete; serving the last complete copy`,
+        );
+      }
+      const answer = lastGood ?? fundamentals;
+      await this.cacheSet(key, CACHE_TTLS.FUNDAMENTALS_INCOMPLETE, answer);
+      return answer;
+    });
   }
 
   async getCandles(
@@ -196,20 +273,28 @@ export class MarketDataService {
     const cached = await this.cacheGet<ChartCandle[]>(key);
     if (cached) return cached;
 
-    try {
-      const candles = await this.provider.getCandles(
-        ticker,
-        resolution,
-        from,
-        to,
-        interval,
-      );
-      await this.cacheSet(key, CACHE_TTLS.CANDLES, candles);
-      return candles;
-    } catch (err) {
-      if (err instanceof HttpException) throw err;
-      this.mapProviderError(err, `getCandles(${ticker})`);
-    }
+    return this.coalesce(key, async (): Promise<ChartCandle[]> => {
+      try {
+        const candles = await this.provider.getCandles(
+          ticker,
+          resolution,
+          from,
+          to,
+          interval,
+        );
+        await this.cacheSet(key, CACHE_TTLS.CANDLES, candles);
+        if (candles.length > 0) {
+          await this.cacheSet(
+            lastGoodKey(key),
+            LAST_GOOD_TTLS.CANDLES,
+            candles,
+          );
+        }
+        return candles;
+      } catch (err) {
+        return this.lastGoodOrThrow(key, err, `getCandles(${ticker})`);
+      }
+    });
   }
 
   async search(query: string): Promise<SearchResult[]> {
@@ -218,14 +303,16 @@ export class MarketDataService {
     const cached = await this.cacheGet<SearchResult[]>(key);
     if (cached) return cached;
 
-    try {
-      const results = await this.provider.search(query);
-      await this.cacheSet(key, CACHE_TTLS.SEARCH, results);
-      return results;
-    } catch (err) {
-      if (err instanceof HttpException) throw err;
-      this.mapProviderError(err, `search(${query})`);
-    }
+    return this.coalesce(key, async (): Promise<SearchResult[]> => {
+      try {
+        const results = await this.provider.search(query);
+        await this.cacheSet(key, CACHE_TTLS.SEARCH, results);
+        return results;
+      } catch (err) {
+        if (err instanceof HttpException) throw err;
+        this.mapProviderError(err, `search(${query})`);
+      }
+    });
   }
 
   async getDepth(ticker: string): Promise<MarketDepth | null> {
@@ -234,44 +321,48 @@ export class MarketDataService {
     const cached = await this.cacheGet<MarketDepth>(key);
     if (cached) return cached;
 
-    try {
-      const depth = await this.provider.getDepth(ticker);
-      if (depth && hasPricedLevels(depth)) {
-        await this.cacheSet(key, 3, depth);
-        return depth;
+    return this.coalesce(key, async (): Promise<MarketDepth | null> => {
+      try {
+        const depth = await this.provider.getDepth(ticker);
+        if (depth && hasPricedLevels(depth)) {
+          await this.cacheSet(key, 3, depth);
+          return depth;
+        }
+        // No real book (none sent, or only zero-priced levels): model one
+        // from the quote, flagged isSynthetic so the UI labels it indicative.
+        const quote = await this.getQuote(ticker);
+        const price = quote.priceCents / 100;
+        const spread = price * 0.002;
+        const buy = Array.from({ length: 5 }, (_, i) => ({
+          price:
+            Math.round((price - spread / 2 - i * price * 0.001) * 100) / 100,
+          quantity: Math.floor(5000 + Math.random() * 20000),
+          orders: Math.floor(5 + Math.random() * 45),
+        }));
+        const sell = Array.from({ length: 5 }, (_, i) => ({
+          price:
+            Math.round((price + spread / 2 + i * price * 0.001) * 100) / 100,
+          quantity: Math.floor(5000 + Math.random() * 20000),
+          orders: Math.floor(5 + Math.random() * 45),
+        }));
+        const synthetic: MarketDepth = {
+          ticker: ticker.toUpperCase(),
+          buy,
+          sell,
+          totalBuyQuantity: buy.reduce((s, l) => s + l.quantity, 0),
+          totalSellQuantity: sell.reduce((s, l) => s + l.quantity, 0),
+          timestamp: new Date().toISOString(),
+          isSynthetic: true,
+        };
+        await this.cacheSet(key, 3, synthetic);
+        return synthetic;
+      } catch (err) {
+        this.logger.warn(
+          `getDepth failed for ${ticker}: ${(err as Error).message}`,
+        );
+        return null;
       }
-      // No real book (none sent, or only zero-priced levels): model one from
-      // the quote, flagged isSynthetic so the UI labels it indicative.
-      const quote = await this.getQuote(ticker);
-      const price = quote.priceCents / 100;
-      const spread = price * 0.002;
-      const buy = Array.from({ length: 5 }, (_, i) => ({
-        price: Math.round((price - spread / 2 - i * price * 0.001) * 100) / 100,
-        quantity: Math.floor(5000 + Math.random() * 20000),
-        orders: Math.floor(5 + Math.random() * 45),
-      }));
-      const sell = Array.from({ length: 5 }, (_, i) => ({
-        price: Math.round((price + spread / 2 + i * price * 0.001) * 100) / 100,
-        quantity: Math.floor(5000 + Math.random() * 20000),
-        orders: Math.floor(5 + Math.random() * 45),
-      }));
-      const synthetic: MarketDepth = {
-        ticker: ticker.toUpperCase(),
-        buy,
-        sell,
-        totalBuyQuantity: buy.reduce((s, l) => s + l.quantity, 0),
-        totalSellQuantity: sell.reduce((s, l) => s + l.quantity, 0),
-        timestamp: new Date().toISOString(),
-        isSynthetic: true,
-      };
-      await this.cacheSet(key, 3, synthetic);
-      return synthetic;
-    } catch (err) {
-      this.logger.warn(
-        `getDepth failed for ${ticker}: ${(err as Error).message}`,
-      );
-      return null;
-    }
+    });
   }
 
   async getQuotesBatch(tickers: string[]): Promise<MarketQuote[]> {
@@ -284,25 +375,27 @@ export class MarketDataService {
     const cached = await this.cacheGet<MarketQuote[]>(cacheKey);
     if (cached) return cached;
 
-    // Bulkhead: at most 8 concurrent quote fetches so one big batch
-    // cannot saturate the event loop / upstream provider.
-    const CONCURRENCY = 8;
-    const quotes: MarketQuote[] = [];
-    for (let i = 0; i < normalized.length; i += CONCURRENCY) {
-      const chunk = normalized.slice(i, i + CONCURRENCY);
-      const results = await Promise.allSettled(
-        chunk.map((t) => this.getQuote(t)),
-      );
-      for (const r of results) {
-        if (r.status === 'fulfilled') quotes.push(r.value);
-        else
-          this.logger.warn(
-            `batch quote failed: ${(r.reason as Error)?.message ?? r.reason}`,
-          );
+    return this.coalesce(cacheKey, async (): Promise<MarketQuote[]> => {
+      // Bulkhead: at most 8 concurrent quote fetches so one big batch
+      // cannot saturate the event loop / upstream provider.
+      const CONCURRENCY = 8;
+      const quotes: MarketQuote[] = [];
+      for (let i = 0; i < normalized.length; i += CONCURRENCY) {
+        const chunk = normalized.slice(i, i + CONCURRENCY);
+        const results = await Promise.allSettled(
+          chunk.map((t) => this.getQuote(t)),
+        );
+        for (const r of results) {
+          if (r.status === 'fulfilled') quotes.push(r.value);
+          else
+            this.logger.warn(
+              `batch quote failed: ${(r.reason as Error)?.message ?? r.reason}`,
+            );
+        }
       }
-    }
-    if (quotes.length > 0) await this.cacheSet(cacheKey, 15, quotes);
-    return quotes;
+      if (quotes.length > 0) await this.cacheSet(cacheKey, 15, quotes);
+      return quotes;
+    });
   }
 
   async getFxRate(
@@ -331,27 +424,29 @@ export class MarketDataService {
     }>(key);
     if (cached) return cached;
 
-    try {
-      const pair = `${fromUpper}${toUpper}=X`;
-      const quote = await this.provider.getQuote(pair);
-      const rate = quote.priceCents / 100;
+    return this.coalesce(key, async () => {
+      try {
+        const pair = `${fromUpper}${toUpper}=X`;
+        const quote = await this.provider.getQuote(pair);
+        const rate = quote.priceCents / 100;
 
-      const result = {
-        from: fromUpper,
-        to: toUpper,
-        rate,
-        timestamp: new Date().toISOString(),
-      };
-      await this.cacheSet(key, CACHE_TTLS.FX, result);
-      return result;
-    } catch (err) {
-      this.logger.warn(
-        `FX rate fetch failed for ${fromUpper}/${toUpper}: ${(err as Error).message}`,
-      );
-      throw new HttpException(
-        `FX rate not available for ${fromUpper}/${toUpper}`,
-        HttpStatus.BAD_GATEWAY,
-      );
-    }
+        const result = {
+          from: fromUpper,
+          to: toUpper,
+          rate,
+          timestamp: new Date().toISOString(),
+        };
+        await this.cacheSet(key, CACHE_TTLS.FX, result);
+        return result;
+      } catch (err) {
+        this.logger.warn(
+          `FX rate fetch failed for ${fromUpper}/${toUpper}: ${(err as Error).message}`,
+        );
+        throw new HttpException(
+          `FX rate not available for ${fromUpper}/${toUpper}`,
+          HttpStatus.BAD_GATEWAY,
+        );
+      }
+    });
   }
 }

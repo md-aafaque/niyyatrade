@@ -10,6 +10,7 @@ import { useRemoveFromWatchlist, useWatchlistCompliance } from "@/lib/hooks/use-
 import { useFrameworks } from "@/lib/hooks/use-frameworks";
 import { useComplianceFrameworkStore } from "@/lib/stores/compliance-framework-store";
 import { VERDICT_STYLES } from "@/lib/compliance-verdict";
+import { LIVE_POLL_MS, pollInterval } from "@/lib/polling";
 import { X } from "lucide-react";
 import type { WatchlistItem } from "@/lib/services/watchlist";
 import type { Verdict } from "@/lib/services/compliance";
@@ -110,8 +111,8 @@ export function WatchlistTable({ items }: WatchlistTableProps) {
       }, {} as Record<string, MarketQuote>);
     },
     enabled: tickers.length > 0,
-    staleTime: 2_500,
-    refetchInterval: 2_500,
+    staleTime: LIVE_POLL_MS,
+    refetchInterval: (query) => pollInterval(LIVE_POLL_MS, query.state),
     refetchIntervalInBackground: false,
   });
   const frameworkSlugs = useComplianceFrameworkStore((s) => s.selectedFrameworks);

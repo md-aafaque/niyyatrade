@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { getCandles } from "@/lib/services/market-data";
 import { marketDataKeys } from "@/lib/query-keys";
+import { CANDLES_POLL_MS, pollInterval } from "@/lib/polling";
 
 export function useCandles(
   ticker: string,
@@ -18,7 +19,8 @@ export function useCandles(
     enabled: ticker.length > 0,
     staleTime: 60_000,
     retry: 1,
-    refetchInterval: isClosed ? false : 2_500,
+    refetchInterval: (query) =>
+      pollInterval(CANDLES_POLL_MS, query.state, isClosed),
     refetchIntervalInBackground: false,
   });
 }

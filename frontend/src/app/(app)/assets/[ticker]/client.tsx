@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { useQuote } from "@/lib/hooks/use-quote";
 import { useFundamentals } from "@/lib/hooks/use-fundamentals";
 import { AssetHeader } from "@/components/asset/asset-header";
@@ -23,16 +23,8 @@ export function AssetPageClient({
   ticker: string;
   children: ReactNode;
 }) {
-  const [marketStatus, setMarketStatus] = useState<string | undefined>();
-  const { data: quote, isLoading: quoteLoading } = useQuote(ticker, {
-    marketStatus,
-  });
-  const { data: fundamentals, isLoading: fundamentalsLoading } =
-    useFundamentals(ticker);
-
-  if (quote?.marketStatus && quote.marketStatus !== marketStatus) {
-    setMarketStatus(quote.marketStatus);
-  }
+  const { data: quote, isLoading: quoteLoading } = useQuote(ticker);
+  const { data: fundamentals } = useFundamentals(ticker);
 
   return (
     <MarketStatusContext.Provider value={quote?.marketStatus}>

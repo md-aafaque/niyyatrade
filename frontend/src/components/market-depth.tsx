@@ -1,6 +1,8 @@
 "use client";
 
+import { useRef } from "react";
 import { useDepth } from "@/lib/hooks/use-depth";
+import { useOnScreen } from "@/lib/hooks/use-on-screen";
 import { useQuote } from "@/lib/hooks/use-quote";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
@@ -13,8 +15,26 @@ interface MarketDepthProps {
   currency?: string;
 }
 
-export function MarketDepth({ ticker, currency }: MarketDepthProps) {
-  const { data: depth, isLoading, isError, refetch } = useDepth(ticker);
+/** The order book; it polls only while it is on screen. */
+export function MarketDepth(props: MarketDepthProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onScreen = useOnScreen(ref);
+
+  return (
+    <div ref={ref}>
+      <OrderBook {...props} onScreen={onScreen} />
+    </div>
+  );
+}
+
+function OrderBook({
+  ticker,
+  currency,
+  onScreen,
+}: MarketDepthProps & { onScreen: boolean }) {
+  const { data: depth, isLoading, isError, refetch } = useDepth(ticker, {
+    onScreen,
+  });
   const { data: quote } = useQuote(ticker);
   const marketStatus = useMarketStatus();
   const isClosed = marketStatus === "CLOSED";
