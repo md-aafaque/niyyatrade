@@ -1,5 +1,6 @@
 import { generateExplanations } from './template-engine';
 import { DebtRulePlugin } from './plugins/debt-rule.plugin';
+import { EsgSectorPlugin } from './plugins/esg-sector.plugin';
 import type { FinancialFundamentals } from '../../market-data/acl/market-data.schemas';
 import type { RuleSpec } from './interfaces/rule-evaluator.interface';
 import type { RuleResult } from './interfaces/rule-result.interface';
@@ -21,6 +22,7 @@ const fundamentals = (
   volume: null,
   week52High: null,
   week52Low: null,
+  currency: 'USD',
   ...overrides,
 });
 
@@ -109,6 +111,66 @@ describe('generateExplanations', () => {
     expect(explained.explanation).toBe(
       "MO is on the framework's list of tobacco and alcohol producers, which the ESG framework excludes.",
     );
+  });
+
+  describe('ESG screens', () => {
+    const weapons = spec({
+      ruleId: 'esg_weapons',
+      type: 'esg_sector',
+      bannedSectors: ['Aerospace & Defense'],
+    });
+    const carbon = spec({
+      ruleId: 'esg_carbon',
+      type: 'esg_sector',
+      bannedSectors: ['Oil & Gas Integrated', 'Thermal Coal'],
+    });
+    const ups = fundamentals({
+      ticker: 'UPS',
+      sector: 'Industrials',
+      industry: 'Integrated Freight & Logistics',
+    });
+    const lmt = fundamentals({
+      ticker: 'LMT',
+      sector: 'Industrials',
+      industry: 'Aerospace & Defense',
+    });
+    const xom = fundamentals({
+      ticker: 'XOM',
+      sector: 'Energy',
+      industry: 'Oil & Gas Integrated',
+    });
+    const explain = (f: FinancialFundamentals, s: RuleSpec) =>
+      generateExplanations([new EsgSectorPlugin().evaluate(f, s)], f, {
+        [s.ruleId]: s,
+      })[0].explanation;
+
+    it('clears an industrial company that is not in defense', () => {
+      expect(explain(ups, weapons)).toBe(
+        'Company operates in the "Integrated Freight & Logistics" industry. It is not in the aerospace and defense industry.',
+      );
+    });
+
+    it('flags the aerospace and defense industry, and says why', () => {
+      expect(explain(lmt, weapons)).toBe(
+        `Company operates in the "Aerospace & Defense" industry. Weapons makers and defense contractors sit in this industry. The provider's data doesn't separate defense from civil aerospace, so the ESG framework flags the whole industry.`,
+      );
+    });
+
+    it('flags fossil-fuel industries and clears the rest', () => {
+      expect(explain(xom, carbon)).toBe(
+        'Company operates in the "Oil & Gas Integrated" industry. It produces, refines, transports or services fossil fuels, so the ESG framework excludes it for its carbon exposure.',
+      );
+      expect(explain(ups, carbon)).toBe(
+        'Company operates in the "Integrated Freight & Logistics" industry. It is not one of the fossil-fuel industries the ESG framework excludes.',
+      );
+    });
+
+    it('names the sector when a whole sector decided', () => {
+      const wholeSector = { ...carbon, bannedSectors: ['Energy'] };
+      expect(explain(xom, wholeSector)).toContain(
+        'Company operates in the "Energy" sector.',
+      );
+    });
   });
 
   it('explains rules with other IDs (user-built frameworks) by their type', () => {

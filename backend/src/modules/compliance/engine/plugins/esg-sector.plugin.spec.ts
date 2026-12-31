@@ -13,12 +13,13 @@ const fundamentals = (
   interestIncome: 50_000_000,
   totalRevenue: 1_000_000_000,
   sector: 'Technology',
-  industry: 'Test Industry',
+  industry: 'Software - Infrastructure',
   peRatio: null,
   dividendYield: null,
   volume: null,
   week52High: null,
   week52Low: null,
+  currency: 'USD',
   ...overrides,
 });
 
@@ -29,12 +30,12 @@ describe('EsgSectorPlugin', () => {
   beforeEach(() => {
     plugin = new EsgSectorPlugin();
     rule = {
-      ruleId: 'esg_sector',
-      name: 'ESG Sector Screen',
-      description: 'Exclude certain sectors per ESG criteria',
+      ruleId: 'esg_weapons',
+      name: 'Weapons & Defense',
+      description: 'Exclude the aerospace and defense industry',
       type: 'esg_sector',
       operator: 'not_in',
-      bannedSectors: ['Energy', 'Basic Materials'],
+      bannedSectors: ['Aerospace & Defense'],
     };
   });
 
@@ -46,46 +47,76 @@ describe('EsgSectorPlugin', () => {
     expect(plugin.canEvaluate({ ...rule, type: 'percentage' })).toBe(false);
   });
 
-  it('should pass a permissible sector like Technology', () => {
+  it('should fail a banned industry inside a sector that is not banned', () => {
     const result = plugin.evaluate(
-      fundamentals({ sector: 'Technology' }),
+      fundamentals({ sector: 'Industrials', industry: 'Aerospace & Defense' }),
       rule,
     );
-    expect(result.passed).toBe(true);
-    expect(result.actualValue).toBe('Technology');
+    expect(result.passed).toBe(false);
+    expect(result.actualValue).toBe('Aerospace & Defense');
     expect(result.dataAvailable).toBe(true);
   });
 
-  it('should fail a banned sector like Energy', () => {
-    const result = plugin.evaluate(fundamentals({ sector: 'Energy' }), rule);
+  it('should pass the other industries of the same sector', () => {
+    for (const industry of [
+      'Integrated Freight & Logistics',
+      'Airlines',
+      'Farm & Heavy Construction Machinery',
+      'Waste Management',
+    ]) {
+      const result = plugin.evaluate(
+        fundamentals({ sector: 'Industrials', industry }),
+        rule,
+      );
+      expect(result.passed).toBe(true);
+      expect(result.actualValue).toBe(industry);
+      expect(result.dataAvailable).toBe(true);
+    }
+  });
+
+  it('should still fail a whole sector when the list names one', () => {
+    const result = plugin.evaluate(
+      fundamentals({ sector: 'Energy', industry: 'Uranium' }),
+      { ...rule, bannedSectors: ['Energy'] },
+    );
     expect(result.passed).toBe(false);
     expect(result.actualValue).toBe('Energy');
     expect(result.dataAvailable).toBe(true);
   });
 
-  it('should pass with dataAvailable=false when sector is null', () => {
-    const result = plugin.evaluate(fundamentals({ sector: null }), rule);
-    expect(result.passed).toBe(true);
-    expect(result.actualValue).toBe('N/A');
-    expect(result.dataAvailable).toBe(false);
-  });
-
-  it('should fail a sector explicitly in bannedSectors array', () => {
-    const customRule = { ...rule, bannedSectors: ['Financials'] };
+  it('should fail a banned sector even when the industry is unknown', () => {
     const result = plugin.evaluate(
-      fundamentals({ sector: 'Financials' }),
-      customRule,
+      fundamentals({ sector: 'Energy', industry: null }),
+      { ...rule, bannedSectors: ['Energy'] },
     );
     expect(result.passed).toBe(false);
     expect(result.dataAvailable).toBe(true);
   });
 
-  it('should pass an allowed sector not in default banned list', () => {
+  it('should report missing data when the industry is unknown', () => {
     const result = plugin.evaluate(
-      fundamentals({ sector: 'Healthcare' }),
+      fundamentals({ sector: 'Industrials', industry: null }),
       rule,
     );
     expect(result.passed).toBe(true);
+    expect(result.actualValue).toBe('N/A');
+    expect(result.dataAvailable).toBe(false);
+  });
+
+  it('should screen by industry when only the sector is missing', () => {
+    const result = plugin.evaluate(
+      fundamentals({ sector: null, industry: 'Aerospace & Defense' }),
+      rule,
+    );
+    expect(result.passed).toBe(false);
     expect(result.dataAvailable).toBe(true);
+  });
+
+  it('should list what it excludes', () => {
+    const result = plugin.evaluate(fundamentals(), {
+      ...rule,
+      bannedSectors: ['Oil & Gas E&P', 'Thermal Coal'],
+    });
+    expect(result.thresholdValue).toBe('Excluded: Oil & Gas E&P, Thermal Coal');
   });
 });
