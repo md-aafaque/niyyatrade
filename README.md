@@ -107,7 +107,7 @@ Design influences (studied, never cloned): TradingView (density), Zerodha Kite (
 ## 3. Feature tour
 
 ### Compliance & frameworks
-- **4 frameworks out of the box:** `Standard` (no filters), `ESG` (sector bans, a tobacco/alcohol company list, and two disclosed criteria that have no data source yet), `Halal AAOIFI` (industry screen, debt and interest-income ratios), and `BDS Divestment` (company list).
+- **4 frameworks out of the box:** `Standard` (no filters), `ESG` (fossil-fuel and aerospace & defense industry screens, a tobacco/alcohol company list, and two disclosed criteria that have no data source yet), `Halal AAOIFI` (industry screen, debt and interest-income ratios), and `BDS Divestment` (company list).
 - **Custom frameworks:** users build their own from the same rule plugins (industry screen, debt ratio, interest income, excluded companies), set thresholds, preview the verdict on any ticker, and save it; it is private to them and screens every asset page and their portfolio.
 - **Per-asset evaluation** with verdicts `COMPLIANT` / `NON_COMPLIANT` / `INSUFFICIENT_DATA`, per-rule pass/fail with the actual value and threshold, plain-English explanations, and data coverage.
 - **Framework switching** with instant re-evaluation; **user overrides** for thresholds (e.g., a 30% debt limit instead of 33.33%).
