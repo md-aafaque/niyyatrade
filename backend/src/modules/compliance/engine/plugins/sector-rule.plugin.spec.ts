@@ -50,6 +50,16 @@ describe('SectorRulePlugin', () => {
     expect(plugin.canEvaluate({ ...rule, type: 'percentage' })).toBe(false);
   });
 
+  it('should pass with dataAvailable=false when sector is null', () => {
+    const result = plugin.evaluate(
+      { ...fundamentals('Technology'), sector: null, industry: null },
+      rule,
+    );
+    expect(result.passed).toBe(true);
+    expect(result.actualValue).toBe('N/A');
+    expect(result.dataAvailable).toBe(false);
+  });
+
   it('should pass a permissible sector like Technology', () => {
     const result = plugin.evaluate(fundamentals('Technology'), rule);
     expect(result.passed).toBe(true);

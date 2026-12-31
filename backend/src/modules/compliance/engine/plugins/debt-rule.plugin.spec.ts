@@ -74,6 +74,17 @@ describe('DebtRulePlugin', () => {
       expect(result.dataAvailable).toBe(true);
     });
 
+    it('should fail at exactly the threshold, since the limit is strict', () => {
+      const f = fundamentals({
+        totalDebt: 250_000_000_000,
+        marketCap: 1_000_000_000_000, // exactly 25%
+      });
+      const result = plugin.evaluate(f, { ...rule, threshold: 25 });
+      expect(result.passed).toBe(false);
+      expect(result.actualValue).toBe('25.0%');
+      expect(result.dataAvailable).toBe(true);
+    });
+
     it('should fail, not skip, when debt exceeds market cap', () => {
       const f = fundamentals({
         totalDebt: 1_500_000_000_000,

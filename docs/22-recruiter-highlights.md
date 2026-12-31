@@ -1,7 +1,7 @@
 # 22 — Recruiter Highlights
 
 > **Document Status:** Living Document · v1.0
-> **Last Updated:** 2026-07-02
+> **Last Updated:** 2027-01-01
 > **Owner:** Project Lead
 > **Audience:** Recruiters, Hiring Managers, Engineering Directors, CTOs
 > **Depends On:** All preceding documents (`00` through `21`)
@@ -68,24 +68,24 @@ Each section maps a specific engineering discipline to the exact document where 
 
 ## 5. Demonstrated Competencies Matrix
 
-| Competency | Level | Where It's Proven |
-|---|---|---|
-| **System Design** | Staff+ | The Compliance Plugin Architecture (`14`), Modular Monolith (`11`) |
-| **Domain-Driven Design (DDD)** | Senior+ | Bounded Contexts, Aggregates, Value Objects (`09`) |
-| **Database Engineering** | Senior+ | BIGINT currency storage, JSONB flexibility, Pessimistic Locking (`10`, `15`) |
-| **API Design** | Senior+ | RESTful contracts, Standard Error Envelopes, Rate Limiting (`13`) |
-| **Frontend Architecture** | Senior+ | RSC vs Client Components, TanStack Query caching, Suspense streaming (`12`) |
-| **Security Engineering** | Senior | OWASP mitigation, HttpOnly sessions, Resource Ownership auth (`17`) |
-| **Observability / SRE** | Senior | Distributed Tracing, Structured JSON Logging, PagerDuty routing (`18`) |
-| **Product Management** | Senior+ | User Personas, MVP scoping, PLG Monetization (`03`, `19`, `21`) |
-| **UX / Design Systems** | Senior | Progressive Disclosure, Dark Mode Tokens, Accessibility (`06`, `08`) |
-| **Fintech Domain Knowledge** | Deep | AAOIFI standards, Purification math, Market Hours simulation (`14`, `15`) |
+| Competency | Where It's Proven |
+|---|---|
+| **System Design** | The Compliance Plugin Architecture (`14`), Modular Monolith (`11`) |
+| **Domain-Driven Design (DDD)** | Bounded Contexts, Aggregates, Value Objects (`09`) |
+| **Database Engineering** | BIGINT currency storage, JSONB flexibility, Pessimistic Locking (`10`, `15`) |
+| **API Design** | RESTful contracts, Standard Error Envelopes, Rate Limiting (`13`) |
+| **Frontend Architecture** | RSC vs Client Components, TanStack Query caching, sections with their own error boundaries, polling that backs off (`12`) |
+| **Security Engineering** | OWASP mitigation, HttpOnly sessions, Resource Ownership auth (`17`) |
+| **Observability / SRE** | Request IDs, Structured JSON Logging, health probes, request coalescing and last-good fallbacks (`16`, `18`) |
+| **Product Management** | User Personas, MVP scoping, PLG Monetization (`03`, `19`, `21`) |
+| **UX / Design Systems** | Progressive Disclosure, Dark Mode Tokens, Accessibility (`06`, `08`) |
+| **Fintech Domain Knowledge** | AAOIFI screening, Market Hours simulation (`14`, `15`) |
 
 ---
 
 ## 6. Highlight 1: The Compliance Framework Engine (System Design)
 
-**Reference:** [14-compliance-engine.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/14-compliance-engine.md)
+**Reference:** [14-compliance-engine.md](./14-compliance-engine.md)
 
 ### The Problem
 Build a system that can evaluate a stock against Islamic Finance rules today, ESG rules tomorrow, and a user's completely custom rule set the day after—without rewriting the core engine.
@@ -106,7 +106,7 @@ A compiler-style pipeline with a pluggable `IRuleEvaluator` interface. The engin
 
 ## 7. Highlight 2: The Modular Monolith (Architecture)
 
-**Reference:** [11-backend-architecture.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/11-backend-architecture.md)
+**Reference:** [11-backend-architecture.md](./11-backend-architecture.md)
 
 ### The Decision
 Rejected the trendy Microservices architecture in favor of a **NestJS Modular Monolith**.
@@ -123,7 +123,7 @@ Rejected the trendy Microservices architecture in favor of a **NestJS Modular Mo
 
 ## 8. Highlight 3: Financial Precision & Concurrency (Backend Rigor)
 
-**Reference:** [15-paper-trading-engine.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/15-paper-trading-engine.md), [10-database-design.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/10-database-design.md)
+**Reference:** [15-paper-trading-engine.md](./15-paper-trading-engine.md), [10-database-design.md](./10-database-design.md)
 
 ### Financial Precision
 - **The Rule:** All currency values are stored as `BIGINT` representing cents. `$100.50` is stored as `10050`.
@@ -139,19 +139,19 @@ Rejected the trendy Microservices architecture in favor of a **NestJS Modular Mo
 
 ## 9. Highlight 4: The Frontend Architecture (Modern React)
 
-**Reference:** [12-frontend-architecture.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/12-frontend-architecture.md), [08-component-library.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/08-component-library.md)
+**Reference:** [12-frontend-architecture.md](./12-frontend-architecture.md), [08-component-library.md](./08-component-library.md)
 
 ### Key Demonstrations
-- **Server vs. Client State Separation:** Server data (Portfolio, Compliance Reports) is managed exclusively by TanStack Query. Client state (UI toggles) uses Zustand. Redux is explicitly rejected.
-- **React Server Components (RSC):** The "Leaves are Client" rule ensures that `"use client"` is pushed to the smallest interactive leaf nodes (OrderTicket, Chart), keeping page-level layouts as Server Components for performance.
-- **Suspense Streaming:** The Asset Detail page wraps the Chart and Compliance Card in independent `<Suspense>` boundaries, allowing them to stream in parallel rather than waterfalling.
-- **Imperative Library Safety:** TradingView Lightweight Charts is wrapped in `React.memo`, initialized via `useRef` inside `useEffect`, and rigorously cleaned up on unmount to prevent memory leaks.
+- **Server vs. Client State Separation:** Server data (Portfolio, Compliance Reports) is managed exclusively by TanStack Query. Client state (the session, the selected frameworks) uses Zustand. Redux is explicitly rejected.
+- **React Server Components (RSC):** The landing and asset pages are Server Components; the asset page's interactive parts (chart, order book, order ticket) are client components loaded as separate chunks with `next/dynamic`. The signed-in pages, which are all live data, are client components.
+- **Independent Sections:** On the Asset Detail page, the chart, key statistics, compliance report, order book and order ticket each fetch their own data and sit in their own error boundary, so a slow or failing section never holds up or blanks the rest.
+- **Imperative Library Safety:** TradingView Lightweight Charts is created once inside `useEffect`, held in refs, and rigorously cleaned up on unmount (handlers unsubscribed, `chart.remove()`) to prevent memory leaks.
 
 ---
 
 ## 10. Highlight 5: Product-Led Growth Strategy (Business Acumen)
 
-**Reference:** [21-monetization.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/21-monetization.md), [03-user-personas.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/03-user-personas.md)
+**Reference:** [21-monetization.md](./21-monetization.md), [03-user-personas.md](./03-user-personas.md)
 
 ### Key Demonstrations
 - **"Core is Free, Workflow is Paid":** The compliance evaluation (the core IP) is free forever. Revenue comes from power-user workflow tools (Purification Calculator, Custom Thresholds, Portfolio Analytics). This mirrors the Figma/Slack/Notion playbook.
@@ -163,20 +163,20 @@ Rejected the trendy Microservices architecture in favor of a **NestJS Modular Mo
 
 ## 11. Highlight 6: Defensive Infrastructure (Production Readiness)
 
-**Reference:** [16-market-data-system.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/16-market-data-system.md), [18-observability.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/18-observability.md), [17-security.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/17-security.md)
+**Reference:** [16-market-data-system.md](./16-market-data-system.md), [18-observability.md](./18-observability.md), [17-security.md](./17-security.md)
 
 ### Key Demonstrations
 - **Anti-Corruption Layer (ACL):** Every external financial API response is validated through a Zod schema before it touches the internal domain. Missing data is mapped to `null`, never `0`, preventing false compliance passes.
-- **Stale Cache Fallback:** If the upstream data vendor goes down, Redis serves the last known good (stale) data rather than crashing the platform. The user sees yesterday's accurate data instead of today's 500 error.
-- **Thundering Herd Protection:** Request coalescing ensures that 100 simultaneous requests for the same ticker only fire 1 external API call.
-- **Distributed Tracing:** A single `X-Request-ID` UUID is generated by the frontend and propagated through the NestJS API, into BullMQ background jobs, and across all structured JSON log entries, enabling full-stack debugging from a single search query.
-- **Alert Fatigue Prevention:** Critical alerts (API down, DB saturated) page via PagerDuty. Non-critical degradations (single stale cache hit) route to a Slack channel for next-day review.
+- **Last Good Copy:** If the upstream data vendor fails, fundamentals (kept 7 days) and chart history (kept a day) are served from their last good copy, so the user sees last week's accurate balance sheet instead of today's 500 error. Quotes never are: a trade must not execute on an old price.
+- **Thundering Herd Protection:** Request coalescing makes concurrent requests for the same data share one external API call; on the local stack, 20 simultaneous chart requests made one Yahoo call.
+- **Request IDs:** Every request gets an `X-Request-ID` (the caller's own if it is safe, otherwise a new UUID), echoed in the response and written to the request log and error responses, so one search finds a request's log lines.
+- **Alert Fatigue Prevention (designed, not set up yet):** In the design (doc 18), critical alerts (API down, DB saturated) page someone, and non-critical degradations (a single stale-data fallback) go to a Slack channel for next-day review.
 
 ---
 
 ## 12. Highlight 7: Domain-Driven Design & Data Modeling
 
-**Reference:** [09-domain-models.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/09-domain-models.md), [10-database-design.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/10-database-design.md)
+**Reference:** [09-domain-models.md](./09-domain-models.md), [10-database-design.md](./10-database-design.md)
 
 ### Key Demonstrations
 - **Four Bounded Contexts:** User Identity, Virtual Trading, Compliance Engine, and Market Data. Each context communicates only via defined interfaces or events, never via direct imports.
@@ -188,10 +188,10 @@ Rejected the trendy Microservices architecture in favor of a **NestJS Modular Mo
 ## 13. Highlight 8: Documentation as Engineering Artifact
 
 ### The Meta-Skill
-This project contains **25 interconnected documents** spanning product strategy, UX design, system architecture, database design, API contracts, security, observability, and monetization.
+This project contains **32 interconnected documents** spanning product strategy, UX design, system architecture, database design, API contracts, security, observability, and monetization.
 
 ### Why This Matters
-- **Communication:** Senior+ engineers are expected to communicate complex ideas in writing to stakeholders who may never read the code. This documentation suite proves that ability at scale.
+- **Communication:** Engineers are expected to explain complex ideas in writing to stakeholders who may never read the code. This documentation suite is that practice at scale.
 - **Decision Records:** Every document contains an explicit "Tradeoffs" section that records *why* a decision was made, not just *what* was decided. This is invaluable for future engineers joining the team.
 - **Cross-Functional Thinking:** The documentation demonstrates the ability to wear multiple hats simultaneously: CTO, Product Manager, UX Lead, Backend Architect, and Frontend Engineer—a critical skill for startup environments.
 
@@ -204,16 +204,16 @@ This project contains **25 interconnected documents** spanning product strategy,
 | **Frontend Framework** | Next.js (App Router) | Server Components, SSR for SEO, File-system routing |
 | **UI Primitives** | Shadcn UI / Radix UI | Full control over styling; premium aesthetic |
 | **Styling** | Tailwind CSS | Token-enforced consistency; zero runtime overhead |
-| **Client State** | Zustand | Minimal, un-opinionated; only for UI toggles |
+| **Client State** | Zustand | Minimal, un-opinionated; the session and the selected frameworks |
 | **Server State** | TanStack Query v5 | Caching, deduping, background refetch, cache invalidation |
 | **Charting** | TradingView Lightweight Charts | Industry standard; lightweight and themeable |
 | **Backend Framework** | NestJS (TypeScript) | Strict DI, Module boundaries; ideal for Modular Monolith |
 | **ORM** | Prisma | Type-safe DB access; excellent JSONB support |
 | **Database** | PostgreSQL | ACID for ledgers; JSONB for framework configs |
-| **Cache & Queues** | Redis + BullMQ | Evaluation caching; async job processing |
-| **Auth** | Auth.js (NextAuth) | OAuth integration; secure HttpOnly cookies |
+| **Cache & Jobs** | Redis + a Postgres-polling order watcher | Quote and evaluation caching, rate limits, a single-runner lock for the watcher |
+| **Auth** | JWT (passport-jwt) in an HttpOnly cookie, bcryptjs | Instant revocation through `tokenVersion`; Google OAuth not built yet |
 | **Validation** | Zod | Runtime type safety; Anti-Corruption Layer backbone |
-| **Monitoring** | Sentry + Pino + Prometheus | Errors, Logs, Metrics (the full observability triad) |
+| **Monitoring** | Sentry (when a DSN is set) + Pino + health probes | Errors, logs and health; no metrics yet |
 
 ---
 
@@ -226,7 +226,7 @@ This project contains **25 interconnected documents** spanning product strategy,
 > "I explicitly defined Anti-Personas—users we are *not* building for. By saying 'no' to Day Traders early, I justified using 15-minute delayed data instead of real-time streaming, saving thousands of dollars in exchange licensing while perfectly serving our actual target users."
 
 ### Frontend Interviews
-> "The Asset Detail page is the most complex view. I designed it so that the TradingView chart and the Compliance Card fetch data in parallel via independent Suspense boundaries. The chart is wrapped in `React.memo` and initialized imperatively via `useRef` to prevent React re-renders from destroying and recreating the canvas—a common memory leak in financial dashboards."
+> "The Asset Detail page is the most complex view. Every section fetches its own data in parallel and has its own error boundary, so a failing order book can't blank the compliance report. The chart is created once and held in refs, so React re-renders never destroy and recreate the canvas, and its cleanup removes it on unmount, avoiding a common memory leak in financial dashboards."
 
 ### Backend Interviews
 > "I chose Pessimistic Locking (`SELECT FOR UPDATE`) over Optimistic Locking for the Paper Trading engine because, in a financial context, the cost of a failed race condition (corrupted balance) vastly outweighs the minor performance penalty of row-level locking. I also made a deliberate choice to fetch the market price *before* starting the DB transaction to avoid holding locks during external API calls."
@@ -240,28 +240,28 @@ This project contains **25 interconnected documents** spanning product strategy,
 
 | Document | Primary Competency Demonstrated |
 |---|---|
-| [00-product-foundation.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/00-product-foundation.md) | Product Vision & Principles |
-| [01-market-opportunity.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/01-market-opportunity.md) | Market Sizing (TAM/SAM/SOM) |
-| [02-competitive-analysis.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/02-competitive-analysis.md) | Competitive Strategy |
-| [03-user-personas.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/03-user-personas.md) | User Research & Empathy |
-| [04-user-journeys.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/04-user-journeys.md) | UX Flow Design |
-| [05-information-architecture.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/05-information-architecture.md) | IA & Navigation Design |
-| [06-design-system.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/06-design-system.md) | Visual Design Systems |
-| [07-page-inventory.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/07-page-inventory.md) | Scope Management |
-| [08-component-library.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/08-component-library.md) | React Component Architecture |
-| [09-domain-models.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/09-domain-models.md) | Domain-Driven Design |
-| [10-database-design.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/10-database-design.md) | Database Engineering |
-| [11-backend-architecture.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/11-backend-architecture.md) | Backend System Architecture |
-| [12-frontend-architecture.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/12-frontend-architecture.md) | Modern Frontend Architecture |
-| [13-api-design.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/13-api-design.md) | API Contract Design |
-| [14-compliance-engine.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/14-compliance-engine.md) | Core System Design (IP) |
-| [15-paper-trading-engine.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/15-paper-trading-engine.md) | Fintech Backend Rigor |
-| [16-market-data-system.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/16-market-data-system.md) | Defensive Programming |
-| [17-security.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/17-security.md) | Security Engineering |
-| [18-observability.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/18-observability.md) | SRE / Production Readiness |
-| [19-mvp-definition.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/19-mvp-definition.md) | Ruthless Prioritization |
-| [20-future-roadmap.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/20-future-roadmap.md) | Strategic Product Vision |
-| [21-monetization.md](file:///c:/Users/aafaq/OneDrive/Desktop/Projects/trading-platform/docs/21-monetization.md) | Business Model Design |
+| [00-product-foundation.md](./00-product-foundation.md) | Product Vision & Principles |
+| [01-market-opportunity.md](./01-market-opportunity.md) | Market Sizing (TAM/SAM/SOM) |
+| [02-competitive-analysis.md](./02-competitive-analysis.md) | Competitive Strategy |
+| [03-user-personas.md](./03-user-personas.md) | User Research & Empathy |
+| [04-user-journeys.md](./04-user-journeys.md) | UX Flow Design |
+| [05-information-architecture.md](./05-information-architecture.md) | IA & Navigation Design |
+| [06-design-system.md](./06-design-system.md) | Visual Design Systems |
+| [07-page-inventory.md](./07-page-inventory.md) | Scope Management |
+| [08-component-library.md](./08-component-library.md) | React Component Architecture |
+| [09-domain-models.md](./09-domain-models.md) | Domain-Driven Design |
+| [10-database-design.md](./10-database-design.md) | Database Engineering |
+| [11-backend-architecture.md](./11-backend-architecture.md) | Backend System Architecture |
+| [12-frontend-architecture.md](./12-frontend-architecture.md) | Modern Frontend Architecture |
+| [13-api-design.md](./13-api-design.md) | API Contract Design |
+| [14-compliance-engine.md](./14-compliance-engine.md) | Core System Design (IP) |
+| [15-paper-trading-engine.md](./15-paper-trading-engine.md) | Fintech Backend Rigor |
+| [16-market-data-system.md](./16-market-data-system.md) | Defensive Programming |
+| [17-security.md](./17-security.md) | Security Engineering |
+| [18-observability.md](./18-observability.md) | SRE / Production Readiness |
+| [19-mvp-definition.md](./19-mvp-definition.md) | Ruthless Prioritization |
+| [20-future-roadmap.md](./20-future-roadmap.md) | Strategic Product Vision |
+| [21-monetization.md](./21-monetization.md) | Business Model Design |
 
 ---
 

@@ -68,6 +68,17 @@ describe('InterestRulePlugin', () => {
     expect(result.dataAvailable).toBe(true);
   });
 
+  it('should fail at exactly the threshold, since the limit is strict', () => {
+    const f = fundamentals({
+      interestIncome: 250_000_000,
+      totalRevenue: 1_000_000_000, // exactly 25%
+    });
+    const result = plugin.evaluate(f, { ...rule, threshold: 25 });
+    expect(result.passed).toBe(false);
+    expect(result.actualValue).toBe('25.0%');
+    expect(result.dataAvailable).toBe(true);
+  });
+
   it('should pass with N/A when interest data is null', () => {
     const f = fundamentals({ interestIncome: null });
     const result = plugin.evaluate(f, rule);
